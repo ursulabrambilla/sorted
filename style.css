@@ -40,7 +40,7 @@ input:focus,textarea:focus,select:focus{border-color:var(--blue);outline:none}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 .chip{min-height:40px;border-width:1.5px;border-color:var(--line);font-weight:600;padding:0 14px}
 .chip[aria-pressed=true]{background:var(--blue);border-color:var(--blue);color:#fff}
-.chip.other{border-style:dashed;color:var(--mut)}
+.chip.other{border:2px dashed var(--blue);color:var(--link);font-weight:800}
 .otherrow{display:flex;gap:8px;width:100%;margin-top:4px}
 .otherrow input{flex:1}
 .who{display:flex;flex-wrap:wrap;gap:8px}
