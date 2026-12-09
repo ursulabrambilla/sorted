@@ -11,7 +11,59 @@ const safeUrl = (u) => (/^https:\/\//i.test(String(u || "")) ? String(u) : "");
 const app = $("#app"), top = $("#top");
 let uid = null, me = null, timer = null, busy = false;
 
-if (C.env !== "production") { const b = $("#envbar"); b.textContent = "SANDBOX · test data only"; b.classList.remove("hide"); }
+const TEST = C.env !== "production";
+let started = false, lastShare = null;
+if (TEST) { const b = $("#envbar"); b.textContent = "SANDBOX · test data only"; b.classList.remove("hide"); }
+
+/* ---------- sandbox only: play several people in one browser ---------- */
+// Each person is a separate anonymous account; their sessions are kept in this browser so you can switch back.
+const TU_KEY = "sorted-test-users";
+const tuLoad = () => { try { return JSON.parse(localStorage.getItem(TU_KEY) || "{}"); } catch { return {}; } };
+const tuSave = (m) => { try { localStorage.setItem(TU_KEY, JSON.stringify(m)); } catch { /* private mode */ } };
+async function tuRemember() {
+  if (!TEST) return;
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) return;
+  const m = tuLoad();
+  m[session.user.id] = { name: (me && me.display_name) || (m[session.user.id] || {}).name || "Someone", at: session.access_token, rt: session.refresh_token };
+  tuSave(m); renderSwitcher();
+}
+if (TEST) sb.auth.onAuthStateChange((ev, session) => {
+  if (!session || !["TOKEN_REFRESHED", "SIGNED_IN"].includes(ev)) return;
+  const m = tuLoad();
+  if (m[session.user.id]) { m[session.user.id].at = session.access_token; m[session.user.id].rt = session.refresh_token; tuSave(m); }
+});
+function renderSwitcher() {
+  if (!TEST) return;
+  const m = tuLoad(), b = $("#envbar");
+  const opts = Object.entries(m).map(([id, u]) => `<option value="${esc(id)}" ${id === uid ? "selected" : ""}>${esc(u.name)}</option>`).join("");
+  b.innerHTML = `SANDBOX · test data · <label>Acting as <select id="tu">${uid && m[uid] ? "" : `<option value="" selected>…</option>`}${opts}<option value="__new">+ New person${lastShare ? " (joins this gift)" : ""}</option></select></label>`;
+  $("#tu").onchange = (e) => switchTo(e.target.value);
+}
+async function switchTo(id) {
+  if (!id) return;
+  await tuRemember();
+  clearInterval(timer);
+  if (id === "__new") {
+    const join = lastShare;
+    // a fresh anonymous account; the previous one stays valid so you can switch back
+    const { data, error } = await sb.auth.signInAnonymously();
+    if (error) return fail(error);
+    uid = data.user.id; me = null;
+    history.replaceState(null, "", "/");
+    renderSwitcher();
+    return welcome(join);
+  }
+  const u = tuLoad()[id]; if (!u) return;
+  const { data, error } = await sb.auth.setSession({ access_token: u.at, refresh_token: u.rt });
+  if (error || !data.session) { const m = tuLoad(); delete m[id]; tuSave(m); renderSwitcher(); return toast("That test person expired. Create a new one."); }
+  uid = data.session.user.id;
+  me = (await sb.from("profiles").select("*").eq("id", uid).maybeSingle()).data;
+  await tuRemember();
+  toast("You are now " + ((me && me.display_name) || "someone"));
+  if (!me) return welcome(null);
+  start();
+}
 
 const KIND = {
   gift:  { t: "Gift", b: "The most you'll chip in (€)", d: "Anything about timing?", dp: "e.g. I can only pay after the 25th", v: "Gift ideas", vp: "e.g. something for her coffee ritual, an experience", n: "What to avoid", np: "e.g. clothes, anything big", h: "I can buy it", hw: "Buys it" },
@@ -42,13 +94,15 @@ async function boot() {
     uid = session.user.id;
     me = (await sb.from("profiles").select("*").eq("id", uid).maybeSingle()).data;
   }
-  if (!uid || !me) return welcome(join);
+  if (!uid || !me) { renderSwitcher(); return welcome(join); }
+  await tuRemember();
   if (join) return doJoin(join);
   start();
 }
-function start() { addEventListener("hashchange", route); route(); }
+function start() { if (!started) { started = true; addEventListener("hashchange", route); } route(); }
 async function route() {
   clearInterval(timer);
+  lastShare = null;
   scrollTo(0, 0);
   const h = location.hash;
   try {
@@ -79,6 +133,7 @@ function welcome(join) {
       const { data: p, error } = await sb.from("profiles").upsert({ id: uid, display_name: name }).select().single();
       if (error) throw error;
       me = p;
+      await tuRemember();
       if (join) return doJoin(join);
       start();
     } catch (err) { btn.disabled = false; const el = $("#we"); el.textContent = err.message || "Couldn't continue."; el.classList.remove("hide"); }
@@ -93,6 +148,7 @@ async function doJoin(code) {
 
 /* ---------- home ---------- */
 async function homeView() {
+  renderSwitcher();
   head(`<h1>Sorted</h1><p>Hi ${esc(me.display_name)}. Group gifts, sorted in five minutes.</p>`);
   const { data: plans, error } = await sb.from("plans").select("id,kind,title,event_date,recipient_name,organizer_id,generation,created_at").order("created_at", { ascending: false });
   if (error) throw error;
@@ -291,6 +347,7 @@ function renderPlan(S) {
   }
   app.innerHTML = h;
   bindPlan(S);
+  if (TEST && lastShare !== plan.share_code) { lastShare = plan.share_code; renderSwitcher(); }
 
   function optionCard(o, i) {
     const vs = byOpt[i] || [], tot = curVotes.length, won = potOpen ? pot.winner_index === i : tot && vs.length === maxV;

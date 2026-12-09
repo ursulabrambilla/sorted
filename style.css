@@ -82,3 +82,5 @@ td.q{font-weight:800;font-size:19px;white-space:nowrap;width:3em}
 .imp li{margin:4px 0}
 .filebtn{display:inline-flex;align-items:center;min-height:46px;padding:0 18px;border-radius:12px;font-weight:700;background:var(--sun);color:#14161c;cursor:pointer;margin:6px 0 4px}
 .filebtn input{position:absolute;width:1px;height:1px;opacity:0}
+.envbar label{font-weight:800}
+.envbar select{min-height:30px;width:auto;padding:2px 8px;border-radius:8px;border:2px solid #14161c;background:#fff;color:#14161c;font-weight:700;font-size:13px;margin-left:4px}
