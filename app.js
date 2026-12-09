@@ -30,6 +30,7 @@ function head(html) { top.innerHTML = `<div class="in">${html}</div>`; }
 function fail(e, fallback = "Something went wrong. Try again.") { console.error(e); toast((e && e.message) || fallback); }
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 const daysTo = (s) => { const [y, m, d] = s.split("-").map(Number); const t = new Date(); return Math.round((new Date(y, m - 1, d) - new Date(t.getFullYear(), t.getMonth(), t.getDate())) / 864e5); };
+const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const longDate = (s) => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "long" }); };
 const money = (n, cur = "€") => `${cur === "EUR" ? "€" : cur === "€" ? "€" : cur + " "}${(Math.round(n * 100) / 100).toFixed(Number.isInteger(n) ? 0 : 2)}`;
 
@@ -53,7 +54,7 @@ async function route() {
   try {
     if (h.startsWith("#/plan/")) return await planView(h.slice(7));
     if (h === "#/profile") return profileView();
-    if (h === "#/new") return await newPlanView();
+    if (h === "#/new" || h.startsWith("#/new/")) return await newPlanView(h.split("/")[2] || null);
     return await homeView();
   } catch (e) { fail(e); }
 }
@@ -96,24 +97,56 @@ async function homeView() {
   const { data: plans, error } = await sb.from("plans").select("id,kind,title,event_date,recipient_name,organizer_id,generation,created_at").order("created_at", { ascending: false });
   if (error) throw error;
   const hasProfile = (me.interests || []).length || Object.values(me.prefs || {}).some(Boolean);
+  const coming = await upcomingBirthdays();
   const nb = brandNudge(me), nudge = nb && !snoozed(nb.key) ? nb : null;
   app.innerHTML = `
     <div class="row" style="margin-top:0"><a class="btnlink" href="#/new">New gift</a><a href="#/profile" class="mut" style="margin-left:6px">${hasProfile ? "Your taste profile" : "Fill in your taste profile"}</a></div>
     ${nudge ? `<div class="box" id="nudge" style="margin-top:18px"><h2>${nudge.kind === "birthday" ? "Your birthday is coming 🎂" : "Christmas is coming 🎄"}</h2><p style="margin:0">${nudge.last ? `Your brands were last imported on ${esc(fmtDay(nudge.last))}.` : "You haven't imported the brands you follow yet."} Update them so gift ideas for you are spot on.</p><div class="row"><a class="btnlink" href="#/profile">Update my brands</a><button type="button" class="ghost" id="later">Later</button></div></div>` : ""}
     ${me.birthday_md ? "" : `<div class="box" style="margin-top:18px"><h2>When's your birthday?</h2><p style="margin:0">Day and month only. Your friends can plan your gift on time, and we'll remind you to refresh your brands a month before.</p><div class="row"><button type="button" class="pri" id="addbday">Add my birthday</button></div></div>`}
     ${hasProfile ? "" : `<div class="box" style="margin-top:18px"><h2>Two minutes, once</h2><p style="margin:0">Your taste profile is your wish list: your friends' gifts for you start from here.</p><div class="row"><a class="btnlink" href="#/profile">Fill it in</a></div></div>`}
+    ${coming.length ? `<div class="sec"><h2>Coming up</h2></div><div class="list">${coming.map(comingCard).join("")}</div>` : ""}
     <div class="sec"><h2>Your gifts</h2></div>
     <div class="list">${(plans || []).map((p) => `<a class="plan" href="#/plan/${p.id}" style="text-decoration:none"><span class="kind">${esc(KIND[p.kind]?.t || p.kind)}</span><h3>${esc(p.title)}</h3><span class="mut small">${p.recipient_name ? "For " + esc(p.recipient_name) + " · " : ""}${p.event_date ? esc(longDate(p.event_date)) + " · " : ""}${p.organizer_id === uid ? "You organise" : "Invited"}</span></a>`).join("") || `<p class="mut">No gifts yet. Start one, or open an invite link from your friends.</p>`}</div>`;
+  $$("[data-join]").forEach((b) => (b.onclick = async () => {
+    b.disabled = true;
+    const { data: pid, error } = await sb.rpc("join_plan", { p_code: b.dataset.join });
+    if (error || !pid) { b.disabled = false; return toast("Couldn't join that gift."); }
+    location.hash = "#/plan/" + pid;
+  }));
   const later = $("#later");
   if (later) later.onclick = () => { snooze(nudge.key); $("#nudge").remove(); };
   const bd = $("#addbday");
   if (bd) bd.onclick = () => (location.hash = "#/profile");
 }
 
+/* ---------- coming up: friends' birthdays in the next 30 days ---------- */
+async function upcomingBirthdays() {
+  const { data: friends } = await sb.from("profiles").select("id,display_name,birthday_md").neq("id", uid).not("birthday_md", "is", null);
+  const soon = (friends || [])
+    .map((f) => { const date = nextOccurrence(f.birthday_md); return { ...f, date, days: daysUntil(date) }; })
+    .filter((f) => f.days >= 0 && f.days <= 30)
+    .sort((a, b) => a.days - b.days)
+    .slice(0, 8);
+  // Is anyone already organising? (the database never tells the birthday girl herself)
+  await Promise.all(soon.map(async (f) => { const { data } = await sb.rpc("gift_plans_for", { r: f.id }); f.gifts = data || []; }));
+  return soon;
+}
+function comingCard(f) {
+  const first = f.display_name.split(" ")[0];
+  const when = f.days === 0 ? "today" : f.days === 1 ? "tomorrow" : `in ${f.days} days`;
+  const mine = f.gifts.find((g) => g.am_member), other = f.gifts.find((g) => !g.am_member);
+  const action = mine
+    ? `<a class="btnlink" href="#/plan/${esc(mine.plan_id)}">Open the gift</a>`
+    : other
+      ? `<button type="button" class="pri" data-join="${esc(other.share_code)}">Join ${esc(other.organizer_name.split(" ")[0])}'s gift</button>`
+      : `<a class="btnlink" href="#/new/${esc(f.id)}">Start a gift</a>`;
+  return `<div class="plan"><h3>🎂 ${esc(first)}</h3><span class="mut small">${esc(f.date.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "long" }))} · ${when}${other && !mine ? ` · ${esc(other.organizer_name.split(" ")[0])} is already organising` : ""}</span><div class="row" style="margin-top:10px">${action}</div></div>`;
+}
+
 /* ---------- new plan ---------- */
-async function newPlanView() {
+async function newPlanView(prefillId = null) {
   head(`<a class="back" href="#/" role="button" style="display:inline-flex;align-items:center;text-decoration:none;border:2px solid rgba(255,255,255,.5);border-radius:12px;padding:0 12px;min-height:38px;margin-bottom:12px">← Back</a><h1>New gift</h1>`);
-  const { data: people } = await sb.from("profiles").select("id,display_name").neq("id", uid).order("display_name");
+  const { data: people } = await sb.from("profiles").select("id,display_name,birthday_md").neq("id", uid).order("display_name");
   app.innerHTML = `<form class="box" id="nf">
     <input type="hidden" id="k" value="gift"><!-- other plan types are switched off for now; KIND keeps them for old plans -->
     <label for="t">Name</label><input id="t" maxlength="80" required placeholder="e.g. Giulia's 30th">
@@ -128,6 +161,12 @@ async function newPlanView() {
     <div class="row"><button class="pri" type="submit">Create and invite friends</button></div><p class="err hide" id="ne"></p></form>`;
   const sync = () => { const k = $("#k").value; $("#gift").classList.toggle("hide", k !== "gift"); $("#poll").classList.toggle("hide", k !== "poll"); };
   sync();
+  const pre = prefillId && (people || []).find((p) => p.id === prefillId);
+  if (pre) {
+    $("#r").value = pre.id;
+    $("#t").value = `${pre.display_name.split(" ")[0]}'s birthday`;
+    if (pre.birthday_md) $("#dt").value = isoDay(nextOccurrence(pre.birthday_md));
+  }
   $("#r").onchange = (e) => $("#rn").classList.toggle("hide", !!e.target.value);
   $("#nf").onsubmit = async (e) => {
     e.preventDefault();
