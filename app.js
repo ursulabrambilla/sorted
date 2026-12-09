@@ -98,9 +98,12 @@ async function homeView() {
   const hasProfile = (me.interests || []).length || Object.values(me.prefs || {}).some(Boolean);
   app.innerHTML = `
     <div class="row" style="margin-top:0"><a class="btnlink" href="#/new">New plan</a><a href="#/profile" class="mut" style="margin-left:6px">${hasProfile ? "Your taste profile" : "Fill in your taste profile"}</a></div>
+    ${staleImport(me.prefs) && !snoozed() ? `<div class="box" id="nudge" style="margin-top:18px"><h2>Update your brands?</h2><p style="margin:0">Your last Instagram/TikTok import is from ${esc(fmtDay(staleImport(me.prefs)))}. A fresh one keeps gift ideas for you on point.</p><div class="row"><a class="btnlink" href="#/profile">Update</a><button type="button" class="ghost" id="later">Later</button></div></div>` : ""}
     ${hasProfile ? "" : `<div class="box" style="margin-top:18px"><h2>Two minutes, once</h2><p style="margin:0">Your taste profile is your wish list: your friends' gifts for you start from here.</p><div class="row"><a class="btnlink" href="#/profile">Fill it in</a></div></div>`}
     <div class="sec"><h2>Your plans</h2></div>
     <div class="list">${(plans || []).map((p) => `<a class="plan" href="#/plan/${p.id}" style="text-decoration:none"><span class="kind">${esc(KIND[p.kind]?.t || p.kind)}</span><h3>${esc(p.title)}</h3><span class="mut small">${p.recipient_name ? "For " + esc(p.recipient_name) + " · " : ""}${p.event_date ? esc(longDate(p.event_date)) + " · " : ""}${p.organizer_id === uid ? "You organise" : "Invited"}</span></a>`).join("") || `<p class="mut">No plans yet. Create one, or open an invite link from your friends.</p>`}</div>`;
+  const later = $("#later");
+  if (later) later.onclick = () => { snooze(); $("#nudge").remove(); };
 }
 
 /* ---------- new plan ---------- */
@@ -370,6 +373,22 @@ function bindPlan(S) {
   on("#bought", "onclick", async () => { const { error } = await sb.from("pots").update({ bought_at: new Date().toISOString() }).eq("plan_id", id); if (error) return fail(error); reload(); });
 }
 
+/* ---------- import freshness ---------- */
+const NAMES = { instagram: "Instagram", tiktok: "TikTok" };
+const fmtDay = (iso) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+function importedLine(meta) {
+  const parts = Object.entries(meta || {}).filter(([, d]) => d).map(([k, d]) => `${NAMES[k] || k} on ${fmtDay(d)}`);
+  return parts.length ? ` <b>Last import: ${esc(parts.join(", "))}.</b>` : "";
+}
+function staleImport(prefs) {
+  const dates = Object.values((prefs || {}).followed_import || {}).filter(Boolean).map((d) => Date.parse(d));
+  if (!dates.length) return null;
+  const last = Math.max(...dates);
+  return Date.now() - last > 90 * 864e5 ? last : null;
+}
+const snoozed = () => { try { return Date.now() < +(localStorage.getItem("sorted-brands-snooze") || 0); } catch { return false; } };
+const snooze = () => { try { localStorage.setItem("sorted-brands-snooze", String(Date.now() + 30 * 864e5)); } catch { /* private mode */ } };
+
 /* ---------- Instagram / TikTok data download parsing (on device) ---------- */
 async function readExport(file, source) {
   const files = [];
@@ -427,13 +446,14 @@ function profileView() {
   head(`<a href="#/" style="display:inline-flex;align-items:center;color:#fff;text-decoration:none;border:2px solid rgba(255,255,255,.5);border-radius:12px;padding:0 12px;min-height:38px;margin-bottom:12px">← All plans</a><h1>Your taste profile</h1><p>Fill it in once. Gifts for you, food orders and trips start from here.</p>`);
   const p = me.prefs || {}, ints = new Set(me.interests || []), shops = new Set(me.shops || []);
   const followed = Array.isArray(p.followed) ? p.followed : [];
+  const importMeta = { ...(p.followed_import || {}) };
   app.innerHTML = `<form class="box" id="pf">
     <label for="pn">Name</label><input id="pn" maxlength="40" value="${esc(me.display_name)}" required>
     <label>What you're into</label><div class="chips" id="ci">${[...INTERESTS, ...[...ints].filter((t) => !INTERESTS.includes(t))].map((t) => `<button type="button" class="chip" data-i="${esc(t)}" aria-pressed="${ints.has(t)}">${esc(t)}</button>`).join("")}${otherChip("i")}</div>
     ${PREFS.map(([k, l, ph]) => `<label for="p-${k}">${esc(l)}</label><textarea id="p-${k}" maxlength="400" style="min-height:64px" placeholder="${esc(ph)}">${esc(p[k] || "")}</textarea>`).join("")}
     <label>Where you shop most</label><div class="chips" id="cs">${[...SHOPS, ...[...shops].filter((d) => !SHOPS.some((x) => x[1] === d)).map((d) => [d, d])].map(([n, d]) => `<button type="button" class="chip" data-s="${esc(d)}" aria-pressed="${shops.has(d)}">${esc(n)}</button>`).join("")}${otherChip("s")}</div>
     <label>Brands you follow</label>
-    <p class="small mut" style="margin:0">Import them from Instagram or TikTok, so gift ideas start from brands you actually love.</p>
+    <p class="small mut" style="margin:0">Import them from Instagram or TikTok, so gift ideas start from brands you actually love.${importedLine(p.followed_import)}</p>
     <div class="chips" id="cb">${followed.map((b) => `<button type="button" class="chip" data-b="${esc(b)}" aria-pressed="true">${esc(b)}</button>`).join("")}${otherChip("b")}</div>
     <div class="imports">
       <details class="imp"><summary>Import from Instagram</summary><ol>
@@ -494,6 +514,7 @@ function profileView() {
         const { data, error } = await sb.functions.invoke("brands", { body: { handles: handles.slice(0, 2000), source } });
         if (error) throw error;
         const added = (data.brands || []).filter((b) => addChip("b", b.name)).length;
+        importMeta[source] = new Date().toISOString();
         st.className = "small";
         st.textContent = (data.brands || []).length
           ? `Found ${(data.brands || []).length} brands among ${data.checked} accounts${added < (data.brands || []).length ? ` (${added} new)` : ""}. Untick any you don't want, then Save.`
@@ -511,7 +532,7 @@ function profileView() {
       id: uid, display_name: $("#pn").value.trim() || me.display_name,
       interests: $$(".chip[data-i][aria-pressed=true]").map((b) => b.dataset.i),
       shops: $$(".chip[data-s][aria-pressed=true]").map((b) => b.dataset.s),
-      prefs: { ...Object.fromEntries(PREFS.map(([k]) => [k, $("#p-" + k).value.trim()])), followed: $$(".chip[data-b][aria-pressed=true]").map((b) => b.dataset.b).slice(0, 150) },
+      prefs: { ...Object.fromEntries(PREFS.map(([k]) => [k, $("#p-" + k).value.trim()])), followed: $$(".chip[data-b][aria-pressed=true]").map((b) => b.dataset.b).slice(0, 150), followed_import: importMeta },
       updated_at: new Date().toISOString(),
     };
     const { data, error } = await sb.from("profiles").upsert(row).select().single();
