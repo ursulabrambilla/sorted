@@ -96,14 +96,18 @@ async function homeView() {
   const { data: plans, error } = await sb.from("plans").select("id,kind,title,event_date,recipient_name,organizer_id,generation,created_at").order("created_at", { ascending: false });
   if (error) throw error;
   const hasProfile = (me.interests || []).length || Object.values(me.prefs || {}).some(Boolean);
+  const nb = brandNudge(me), nudge = nb && !snoozed(nb.key) ? nb : null;
   app.innerHTML = `
     <div class="row" style="margin-top:0"><a class="btnlink" href="#/new">New plan</a><a href="#/profile" class="mut" style="margin-left:6px">${hasProfile ? "Your taste profile" : "Fill in your taste profile"}</a></div>
-    ${staleImport(me.prefs) && !snoozed() ? `<div class="box" id="nudge" style="margin-top:18px"><h2>Update your brands?</h2><p style="margin:0">Your last Instagram/TikTok import is from ${esc(fmtDay(staleImport(me.prefs)))}. A fresh one keeps gift ideas for you on point.</p><div class="row"><a class="btnlink" href="#/profile">Update</a><button type="button" class="ghost" id="later">Later</button></div></div>` : ""}
+    ${nudge ? `<div class="box" id="nudge" style="margin-top:18px"><h2>${nudge.kind === "birthday" ? "Your birthday is coming 🎂" : "Christmas is coming 🎄"}</h2><p style="margin:0">${nudge.last ? `Your brands were last imported on ${esc(fmtDay(nudge.last))}.` : "You haven't imported the brands you follow yet."} Update them so gift ideas for you are spot on.</p><div class="row"><a class="btnlink" href="#/profile">Update my brands</a><button type="button" class="ghost" id="later">Later</button></div></div>` : ""}
+    ${me.birthday_md ? "" : `<div class="box" style="margin-top:18px"><h2>When's your birthday?</h2><p style="margin:0">Day and month only. Your friends can plan your gift on time, and we'll remind you to refresh your brands a month before.</p><div class="row"><button type="button" class="pri" id="addbday">Add my birthday</button></div></div>`}
     ${hasProfile ? "" : `<div class="box" style="margin-top:18px"><h2>Two minutes, once</h2><p style="margin:0">Your taste profile is your wish list: your friends' gifts for you start from here.</p><div class="row"><a class="btnlink" href="#/profile">Fill it in</a></div></div>`}
     <div class="sec"><h2>Your plans</h2></div>
     <div class="list">${(plans || []).map((p) => `<a class="plan" href="#/plan/${p.id}" style="text-decoration:none"><span class="kind">${esc(KIND[p.kind]?.t || p.kind)}</span><h3>${esc(p.title)}</h3><span class="mut small">${p.recipient_name ? "For " + esc(p.recipient_name) + " · " : ""}${p.event_date ? esc(longDate(p.event_date)) + " · " : ""}${p.organizer_id === uid ? "You organise" : "Invited"}</span></a>`).join("") || `<p class="mut">No plans yet. Create one, or open an invite link from your friends.</p>`}</div>`;
   const later = $("#later");
-  if (later) later.onclick = () => { snooze(); $("#nudge").remove(); };
+  if (later) later.onclick = () => { snooze(nudge.key); $("#nudge").remove(); };
+  const bd = $("#addbday");
+  if (bd) bd.onclick = () => (location.hash = "#/profile");
 }
 
 /* ---------- new plan ---------- */
@@ -380,14 +384,31 @@ function importedLine(meta) {
   const parts = Object.entries(meta || {}).filter(([, d]) => d).map(([k, d]) => `${NAMES[k] || k} on ${fmtDay(d)}`);
   return parts.length ? ` <b>Last import: ${esc(parts.join(", "))}.</b>` : "";
 }
-function staleImport(prefs) {
-  const dates = Object.values((prefs || {}).followed_import || {}).filter(Boolean).map((d) => Date.parse(d));
-  if (!dates.length) return null;
-  const last = Math.max(...dates);
-  return Date.now() - last > 90 * 864e5 ? last : null;
+// Next occurrence of a "MM-DD" date (today counts). Feb 29 falls back to Feb 28 in non-leap years.
+function nextOccurrence(md, from = new Date()) {
+  const [m, d] = md.split("-").map(Number);
+  const t0 = new Date(from.getFullYear(), from.getMonth(), from.getDate());
+  for (const y of [t0.getFullYear(), t0.getFullYear() + 1]) {
+    const leap = (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+    const dt = new Date(y, m - 1, m === 2 && d === 29 && !leap ? 28 : d);
+    if (dt >= t0) return dt;
+  }
 }
-const snoozed = () => { try { return Date.now() < +(localStorage.getItem("sorted-brands-snooze") || 0); } catch { return false; } };
-const snooze = () => { try { localStorage.setItem("sorted-brands-snooze", String(Date.now() + 30 * 864e5)); } catch { /* private mode */ } };
+const daysUntil = (dt, from = new Date()) => Math.round((dt - new Date(from.getFullYear(), from.getMonth(), from.getDate())) / 864e5);
+// Show the "update your brands" nudge in the 30 days before her own birthday and before Christmas,
+// only if she never imported or the last import is over a month old. Never tied to anyone's gift plans.
+function brandNudge(profile, from = new Date()) {
+  const dates = Object.values((profile.prefs || {}).followed_import || {}).filter(Boolean).map((d) => Date.parse(d));
+  const last = dates.length ? Math.max(...dates) : null;
+  if (last && from - last < 30 * 864e5) return null;
+  const windows = [];
+  if (profile.birthday_md) windows.push({ kind: "birthday", date: nextOccurrence(profile.birthday_md, from) });
+  windows.push({ kind: "christmas", date: nextOccurrence("12-25", from) });
+  const w = windows.filter((x) => { const n = daysUntil(x.date, from); return n >= 0 && n <= 30; }).sort((x, y) => x.date - y.date)[0];
+  return w ? { ...w, last, key: `${w.kind}-${w.date.getFullYear()}` } : null;
+}
+const snoozed = (key) => { try { return localStorage.getItem("sorted-nudge-" + key) === "later"; } catch { return false; } };
+const snooze = (key) => { try { localStorage.setItem("sorted-nudge-" + key, "later"); } catch { /* private mode */ } };
 
 /* ---------- Instagram / TikTok data download parsing (on device) ---------- */
 async function readExport(file, source) {
@@ -447,8 +468,12 @@ function profileView() {
   const p = me.prefs || {}, ints = new Set(me.interests || []), shops = new Set(me.shops || []);
   const followed = Array.isArray(p.followed) ? p.followed : [];
   const importMeta = { ...(p.followed_import || {}) };
+  const bday = (me.birthday_md || "-").split("-");
   app.innerHTML = `<form class="box" id="pf">
     <label for="pn">Name</label><input id="pn" maxlength="40" value="${esc(me.display_name)}" required>
+    <label for="bdd">Birthday <span class="mut" style="font-weight:500">(day and month, no year)</span></label>
+    <div class="two" style="grid-template-columns:1fr 2fr"><select id="bdd" aria-label="Day"><option value="">Day</option>${Array.from({ length: 31 }, (_, i) => `<option value="${String(i + 1).padStart(2, "0")}" ${bday[1] === String(i + 1).padStart(2, "0") ? "selected" : ""}>${i + 1}</option>`).join("")}</select>
+    <select id="bdm" aria-label="Month"><option value="">Month</option>${["January","February","March","April","May","June","July","August","September","October","November","December"].map((mn, i) => `<option value="${String(i + 1).padStart(2, "0")}" ${bday[0] === String(i + 1).padStart(2, "0") ? "selected" : ""}>${mn}</option>`).join("")}</select></div>
     <label>What you're into</label><div class="chips" id="ci">${[...INTERESTS, ...[...ints].filter((t) => !INTERESTS.includes(t))].map((t) => `<button type="button" class="chip" data-i="${esc(t)}" aria-pressed="${ints.has(t)}">${esc(t)}</button>`).join("")}${otherChip("i")}</div>
     ${PREFS.map(([k, l, ph]) => `<label for="p-${k}">${esc(l)}</label><textarea id="p-${k}" maxlength="400" style="min-height:64px" placeholder="${esc(ph)}">${esc(p[k] || "")}</textarea>`).join("")}
     <label>Where you shop most</label><div class="chips" id="cs">${[...SHOPS, ...[...shops].filter((d) => !SHOPS.some((x) => x[1] === d)).map((d) => [d, d])].map(([n, d]) => `<button type="button" class="chip" data-s="${esc(d)}" aria-pressed="${shops.has(d)}">${esc(n)}</button>`).join("")}${otherChip("s")}</div>
@@ -528,8 +553,11 @@ function profileView() {
   }
   $("#pf").onsubmit = async (e) => {
     e.preventDefault();
+    const bm = $("#bdm").value, bdv = $("#bdd").value;
+    if (!!bm !== !!bdv) return toast("Pick both day and month for your birthday.");
+    if (bm && new Date(2024, +bm - 1, +bdv).getMonth() !== +bm - 1) return toast("That day doesn't exist in that month.");
     const row = {
-      id: uid, display_name: $("#pn").value.trim() || me.display_name,
+      id: uid, display_name: $("#pn").value.trim() || me.display_name, birthday_md: bm ? `${bm}-${bdv}` : null,
       interests: $$(".chip[data-i][aria-pressed=true]").map((b) => b.dataset.i),
       shops: $$(".chip[data-s][aria-pressed=true]").map((b) => b.dataset.s),
       prefs: { ...Object.fromEntries(PREFS.map(([k]) => [k, $("#p-" + k).value.trim()])), followed: $$(".chip[data-b][aria-pressed=true]").map((b) => b.dataset.b).slice(0, 150), followed_import: importMeta },
