@@ -1,6 +1,8 @@
 # Sorted
 
-Decide group gifts, trips, nights out and food orders in five minutes, without the group chat.
+Group gifts, sorted in five minutes: wish lists, real products that arrive on time, a vote and a shared pot.
+
+Other plan types (trip, night out, food order, poll) exist in the code and database but are hidden in the UI for now.
 
 ## How it fits together
 - **Web app** (this folder): plain HTML/CSS/JS, no build tools. Hosted on Vercel.

@@ -60,7 +60,7 @@ async function route() {
 
 /* ---------- welcome ---------- */
 function welcome(join) {
-  head(`<h1>Sorted</h1><p>${join ? "Your friends invited you to decide something together. It takes two minutes." : "Gifts, trips and nights out, decided in five minutes. No group chat chaos."}</p>`);
+  head(`<h1>Sorted</h1><p>${join ? "Your friends invited you to choose a gift together. It takes two minutes." : "Group gifts, sorted in five minutes: from \u201cwhat do we get her?\u201d to the gift in her hands. No group chat chaos."}</p>`);
   app.innerHTML = `<form class="box" id="wf"><h2>What's your name?</h2><p class="mut" style="margin:0">Your friends will see it. No account, no password.</p>
     <label for="wn">First name</label><input id="wn" maxlength="40" autocomplete="given-name" required autofocus>
     <div class="row"><button class="pri" type="submit">Continue</button></div><p class="err hide" id="we"></p>
@@ -92,18 +92,18 @@ async function doJoin(code) {
 
 /* ---------- home ---------- */
 async function homeView() {
-  head(`<h1>Sorted</h1><p>Hi ${esc(me.display_name)}. Decide together, in five minutes.</p>`);
+  head(`<h1>Sorted</h1><p>Hi ${esc(me.display_name)}. Group gifts, sorted in five minutes.</p>`);
   const { data: plans, error } = await sb.from("plans").select("id,kind,title,event_date,recipient_name,organizer_id,generation,created_at").order("created_at", { ascending: false });
   if (error) throw error;
   const hasProfile = (me.interests || []).length || Object.values(me.prefs || {}).some(Boolean);
   const nb = brandNudge(me), nudge = nb && !snoozed(nb.key) ? nb : null;
   app.innerHTML = `
-    <div class="row" style="margin-top:0"><a class="btnlink" href="#/new">New plan</a><a href="#/profile" class="mut" style="margin-left:6px">${hasProfile ? "Your taste profile" : "Fill in your taste profile"}</a></div>
+    <div class="row" style="margin-top:0"><a class="btnlink" href="#/new">New gift</a><a href="#/profile" class="mut" style="margin-left:6px">${hasProfile ? "Your taste profile" : "Fill in your taste profile"}</a></div>
     ${nudge ? `<div class="box" id="nudge" style="margin-top:18px"><h2>${nudge.kind === "birthday" ? "Your birthday is coming 🎂" : "Christmas is coming 🎄"}</h2><p style="margin:0">${nudge.last ? `Your brands were last imported on ${esc(fmtDay(nudge.last))}.` : "You haven't imported the brands you follow yet."} Update them so gift ideas for you are spot on.</p><div class="row"><a class="btnlink" href="#/profile">Update my brands</a><button type="button" class="ghost" id="later">Later</button></div></div>` : ""}
     ${me.birthday_md ? "" : `<div class="box" style="margin-top:18px"><h2>When's your birthday?</h2><p style="margin:0">Day and month only. Your friends can plan your gift on time, and we'll remind you to refresh your brands a month before.</p><div class="row"><button type="button" class="pri" id="addbday">Add my birthday</button></div></div>`}
     ${hasProfile ? "" : `<div class="box" style="margin-top:18px"><h2>Two minutes, once</h2><p style="margin:0">Your taste profile is your wish list: your friends' gifts for you start from here.</p><div class="row"><a class="btnlink" href="#/profile">Fill it in</a></div></div>`}
-    <div class="sec"><h2>Your plans</h2></div>
-    <div class="list">${(plans || []).map((p) => `<a class="plan" href="#/plan/${p.id}" style="text-decoration:none"><span class="kind">${esc(KIND[p.kind]?.t || p.kind)}</span><h3>${esc(p.title)}</h3><span class="mut small">${p.recipient_name ? "For " + esc(p.recipient_name) + " · " : ""}${p.event_date ? esc(longDate(p.event_date)) + " · " : ""}${p.organizer_id === uid ? "You organise" : "Invited"}</span></a>`).join("") || `<p class="mut">No plans yet. Create one, or open an invite link from your friends.</p>`}</div>`;
+    <div class="sec"><h2>Your gifts</h2></div>
+    <div class="list">${(plans || []).map((p) => `<a class="plan" href="#/plan/${p.id}" style="text-decoration:none"><span class="kind">${esc(KIND[p.kind]?.t || p.kind)}</span><h3>${esc(p.title)}</h3><span class="mut small">${p.recipient_name ? "For " + esc(p.recipient_name) + " · " : ""}${p.event_date ? esc(longDate(p.event_date)) + " · " : ""}${p.organizer_id === uid ? "You organise" : "Invited"}</span></a>`).join("") || `<p class="mut">No gifts yet. Start one, or open an invite link from your friends.</p>`}</div>`;
   const later = $("#later");
   if (later) later.onclick = () => { snooze(nudge.key); $("#nudge").remove(); };
   const bd = $("#addbday");
@@ -112,10 +112,10 @@ async function homeView() {
 
 /* ---------- new plan ---------- */
 async function newPlanView() {
-  head(`<a class="back" href="#/" role="button" style="display:inline-flex;align-items:center;text-decoration:none;border:2px solid rgba(255,255,255,.5);border-radius:12px;padding:0 12px;min-height:38px;margin-bottom:12px">← Back</a><h1>New plan</h1>`);
+  head(`<a class="back" href="#/" role="button" style="display:inline-flex;align-items:center;text-decoration:none;border:2px solid rgba(255,255,255,.5);border-radius:12px;padding:0 12px;min-height:38px;margin-bottom:12px">← Back</a><h1>New gift</h1>`);
   const { data: people } = await sb.from("profiles").select("id,display_name").neq("id", uid).order("display_name");
   app.innerHTML = `<form class="box" id="nf">
-    <label for="k">What are you deciding?</label><select id="k">${Object.entries(KIND).map(([k, v]) => `<option value="${k}">${v.t}</option>`).join("")}</select>
+    <input type="hidden" id="k" value="gift"><!-- other plan types are switched off for now; KIND keeps them for old plans -->
     <label for="t">Name</label><input id="t" maxlength="80" required placeholder="e.g. Giulia's 30th">
     <div id="gift">
       <label for="r">Who's it for?</label><select id="r">${(people || []).map((p) => `<option value="${p.id}">${esc(p.display_name)}</option>`).join("")}<option value="">Someone not on Sorted</option></select>
@@ -125,9 +125,9 @@ async function newPlanView() {
     </div>
     <div id="poll" class="hide"><label for="po">Options, one per line</label><textarea id="po" placeholder="Pizzeria Da Gino&#10;Sushi Kyo&#10;Taco place"></textarea></div>
     <label for="d" id="dl">Details (optional)</label><input id="d" maxlength="300" placeholder="e.g. small dinner on Saturday">
-    <div class="row"><button class="pri" type="submit">Create and invite</button></div><p class="err hide" id="ne"></p></form>`;
+    <div class="row"><button class="pri" type="submit">Create and invite friends</button></div><p class="err hide" id="ne"></p></form>`;
   const sync = () => { const k = $("#k").value; $("#gift").classList.toggle("hide", k !== "gift"); $("#poll").classList.toggle("hide", k !== "poll"); };
-  $("#k").onchange = sync; sync();
+  sync();
   $("#r").onchange = (e) => $("#rn").classList.toggle("hide", !!e.target.value);
   $("#nf").onsubmit = async (e) => {
     e.preventDefault();
@@ -191,7 +191,7 @@ function renderPlan(S) {
   const maxV = Math.max(0, ...Object.values(byOpt).map((a) => a.length));
   const days = plan.event_date ? daysTo(plan.event_date) : null;
 
-  head(`<a href="#/" style="display:inline-flex;align-items:center;color:#fff;text-decoration:none;border:2px solid rgba(255,255,255,.5);border-radius:12px;padding:0 12px;min-height:38px;margin-bottom:12px">← All plans</a><br>
+  head(`<a href="#/" style="display:inline-flex;align-items:center;color:#fff;text-decoration:none;border:2px solid rgba(255,255,255,.5);border-radius:12px;padding:0 12px;min-height:38px;margin-bottom:12px">← All gifts</a><br>
     <span class="kind">${esc(K.t)}</span><h1>${esc(plan.title)}</h1>
     ${plan.recipient_name ? `<p><b>For ${esc(plan.recipient_name)}</b>${plan.event_date ? ` · ${esc(longDate(plan.event_date))} · ${days < 0 ? "passed" : days === 0 ? "today" : days === 1 ? "tomorrow" : "in " + days + " days"}` : ""}</p>` : ""}
     ${plan.details ? `<p>${esc(plan.details)}</p>` : ""}`);
@@ -464,7 +464,7 @@ function parseTikTok(path, text) {
 const otherChip = (kind) => `<button type="button" class="chip other" data-o="${kind}">+ Other</button>
   <div class="otherrow hide" id="ow-${kind}"><input id="oi-${kind}" maxlength="40" placeholder="${{ i: "e.g. Yoga, Vintage, Opera", s: "e.g. aesop.com or a shop name", b: "e.g. Jacquemus, Aesop" }[kind]}" aria-label="Add your own"><button type="button" class="ghost" id="oa-${kind}">Add</button></div>`;
 function profileView() {
-  head(`<a href="#/" style="display:inline-flex;align-items:center;color:#fff;text-decoration:none;border:2px solid rgba(255,255,255,.5);border-radius:12px;padding:0 12px;min-height:38px;margin-bottom:12px">← All plans</a><h1>Your taste profile</h1><p>Fill it in once. Gifts for you, food orders and trips start from here.</p>`);
+  head(`<a href="#/" style="display:inline-flex;align-items:center;color:#fff;text-decoration:none;border:2px solid rgba(255,255,255,.5);border-radius:12px;padding:0 12px;min-height:38px;margin-bottom:12px">← All gifts</a><h1>Your taste profile</h1><p>Fill it in once. Gifts for you, food orders and trips start from here.</p>`);
   const p = me.prefs || {}, ints = new Set(me.interests || []), shops = new Set(me.shops || []);
   const followed = Array.isArray(p.followed) ? p.followed : [];
   const importMeta = { ...(p.followed_import || {}) };

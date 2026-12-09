@@ -1,6 +1,6 @@
 # Sorted: notes for Claude
 
-Group decisions (gifts, trips, nights out, food orders, polls) for friend groups. Owner: Ursula. UI in English; talk to Ursula in Italian.
+Group gifts for friend groups (other plan types exist in code but are hidden in the UI: focus is gifts). Owner: Ursula. UI in English; talk to Ursula in Italian.
 
 ## Environments
 - `sandbox` branch -> Vercel preview -> Supabase `sorted-sandbox` (qgtykoqjumpvxulnjevm). Test here first.

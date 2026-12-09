@@ -1,7 +1,7 @@
 {
   "name": "Sorted",
   "short_name": "Sorted",
-  "description": "Decide group gifts, trips and nights out in five minutes.",
+  "description": "Group gifts, sorted in five minutes.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#ffffff",
