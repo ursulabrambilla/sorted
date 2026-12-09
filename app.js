@@ -554,16 +554,32 @@ function profileView() {
     <p class="small mut" style="margin:0">Import them from Instagram or TikTok, so gift ideas start from brands you actually love.${importedLine(p.followed_import)}</p>
     <div class="chips" id="cb">${followed.map((b) => `<button type="button" class="chip" data-b="${esc(b)}" aria-pressed="true">${esc(b)}</button>`).join("")}${otherChip("b")}</div>
     <div class="imports">
-      <details class="imp"><summary>Import from Instagram</summary><ol>
-        <li>Instagram → your profile → ☰ → <b>Accounts Center</b> → <b>Your information and permissions</b> → <b>Download your information</b>.</li>
-        <li><b>Download or transfer information</b> → your account → <b>Some of your information</b> → tick only <b>Followers and following</b>.</li>
-        <li><b>Download to device</b> → Date range <b>All time</b> → Format <b>JSON</b> → <b>Create files</b>.</li>
-        <li>When the email arrives (minutes to a few days), download the zip and pick it here.</li></ol>
+      <details class="imp"><summary>Import from Instagram</summary>
+        <p class="small mut" style="margin:6px 0 0">Button names in English, with Italian in brackets. Takes 2 minutes, then Instagram emails you the file.</p><ol>
+        <li>Open Instagram and go to <b>your profile</b> (your photo, bottom right).</li>
+        <li>Tap <b>☰</b> (top right). The page <b>Settings and activity</b> (<i>Impostazioni e attività</i>) opens.</li>
+        <li>In the <b>search bar</b> at the top, type <b>download</b> (<i>scarica</i>).</li>
+        <li>Tap <b>Download your information</b> (<i>Scarica le tue informazioni</i>).</li>
+        <li>Tap <b>Download or transfer information</b> (<i>Scarica o trasferisci informazioni</i>) and pick your Instagram account if asked.</li>
+        <li>Choose <b>Some of your information</b> (<i>Alcune delle tue informazioni</i>).</li>
+        <li>Scroll to <b>Connections</b> (<i>Contatti</i>) and tick <b>only Followers and following</b> (<i>Follower e account seguiti</i>). Tap <b>Next</b> (<i>Avanti</i>).</li>
+        <li>Choose <b>Download to device</b> (<i>Scarica sul dispositivo</i>). Not "Transfer to destination": that sends your data to another service.</li>
+        <li>Set <b>Date range: All time</b> (<i>Intervallo di date: Dall'inizio</i>) and <b>Format: JSON</b> (<i>Formato: JSON</i>). Leave media quality as it is.</li>
+        <li>Tap <b>Create files</b> (<i>Crea file</i>).</li>
+        <li>Instagram emails you when it's ready (from a few minutes to a few days). Download the <b>zip</b> from the email and pick it below, as it is, without opening it.</li></ol>
+        <p class="small mut" style="margin:0 0 6px">No search bar? On a computer, open <b>accountscenter.instagram.com/info_and_permissions/dyi/</b> and start from step 5.</p>
         <label class="filebtn">Choose the Instagram file<input type="file" id="f-instagram" accept=".zip,.json,.html,application/zip,application/json,text/html"></label></details>
-      <details class="imp"><summary>Import from TikTok</summary><ol>
-        <li>TikTok → your profile → ☰ → <b>Settings and privacy</b> → <b>Account</b> → <b>Download your data</b>.</li>
-        <li>Choose <b>Custom</b> and tick <b>only "Profile and settings"</b> (it holds the list of accounts you follow). Format <b>JSON</b> → <b>Request data</b>.</li>
-        <li>When it's ready (a few hours to 4 days), open the <b>Download data</b> tab, download, and pick the zip here.</li></ol>
+      <details class="imp"><summary>Import from TikTok</summary>
+        <p class="small mut" style="margin:6px 0 0">Button names in English, with Italian in brackets. Takes 2 minutes, then TikTok prepares the file.</p><ol>
+        <li>Open TikTok and go to <b>your profile</b> (<i>Profilo</i>, bottom right).</li>
+        <li>Tap <b>☰</b> (top right), then <b>Settings and privacy</b> (<i>Impostazioni e privacy</i>).</li>
+        <li>Tap <b>Account</b>, then <b>Download your data</b> (<i>Scarica i tuoi dati</i>).</li>
+        <li>In the <b>Request data</b> tab (<i>Richiedi dati</i>), choose <b>Custom</b> (<i>Personalizzati</i>) if you see it.</li>
+        <li>Tick <b>only Profile and settings</b> (<i>Profilo e impostazioni</i>): it holds the list of accounts you follow. Untick everything else (messages, comments, likes, posts…).</li>
+        <li>Set the file format to <b>JSON</b>.</li>
+        <li>Tap <b>Request data</b> (<i>Richiedi dati</i>).</li>
+        <li>When it's ready (a few hours to 4 days), open the <b>Download data</b> tab (<i>Scarica dati</i>) and tap <b>Download</b> (<i>Scarica</i>).</li>
+        <li>Pick that <b>zip</b> below, as it is, without opening it.</li></ol>
         <label class="filebtn">Choose the TikTok file<input type="file" id="f-tiktok" accept=".zip,.json,.txt,application/zip,application/json,text/plain"></label></details>
     </div>
     <p class="small" id="impst" role="status"></p>
