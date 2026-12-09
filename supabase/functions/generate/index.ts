@@ -133,7 +133,7 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
 
-  const apiKey = Deno.env.get("ANTHROPIC_API_KEY") ?? Deno.env.get("SORTED_API_KEY") ?? Deno.env.get("sorted_api_key");
+  const apiKey = ["ANTHROPIC_API_KEY", "SORTED_API_KEY", "sorted_api_key", "URSULA_API_KEY", "ursula_api_key"].map((k) => Deno.env.get(k)).find(Boolean);
   if (!apiKey) return json({ error: "missing_api_key", message: "Add ANTHROPIC_API_KEY in Edge Functions > Secrets." }, 500);
   const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
   const asUser = createClient(SUPABASE_URL, Deno.env.get("SUPABASE_ANON_KEY")!, {
