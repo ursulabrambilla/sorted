@@ -99,10 +99,20 @@ async function homeView() {
   const hasProfile = (me.interests || []).length || Object.values(me.prefs || {}).some(Boolean);
   const coming = await upcomingBirthdays();
   const nb = brandNudge(me), nudge = nb && !snoozed(nb.key) ? nb : null;
+  // Christmas box: from 25 Nov to 25 Dec, until "Later"
+  const xmasDate = nextOccurrence("12-25"), xmasKey = "xmas-" + xmasDate.getFullYear();
+  const xmas = daysUntil(xmasDate) <= 30 && !snoozed(xmasKey);
+  const xm = (me.prefs || {}).xmas, xmasItems = xm && xm.year === xmasDate.getFullYear() ? xm.items || [] : [];
+  const lastImp = Math.max(0, ...Object.values((me.prefs || {}).followed_import || {}).filter(Boolean).map((d) => Date.parse(d)));
+  const brandsFresh = lastImp && Date.now() - lastImp < 30 * 864e5;
   app.innerHTML = `
     <div class="row" style="margin-top:0"><a class="btnlink" href="#/new">New gift</a>${hasProfile ? `<a href="#/profile" class="mut" style="margin-left:6px">Your taste profile</a>` : ""}</div>
-    ${nudge ? `<div class="box" id="nudge" style="margin-top:18px"><h2>${nudge.kind === "birthday" ? "Your birthday is coming 🎂" : "Christmas is coming 🎄"}</h2><p style="margin:0">${nudge.last ? `Your brands were last imported on ${esc(fmtDay(nudge.last))}.` : "You haven't imported the brands you follow yet."} Update them so gift ideas for you are spot on.</p><div class="row"><a class="btnlink" href="#/profile">Update my brands</a><button type="button" class="ghost" id="later">Later</button></div></div>` : ""}
-    ${me.birthday_md ? "" : `<div class="box" style="margin-top:18px"><h2>When's your birthday?</h2><p style="margin:0">Day and month only. Your friends can plan your gift on time, and we'll remind you to refresh your brands a month before.</p><div class="row"><button type="button" class="pri" id="addbday">Add my birthday</button></div></div>`}
+    ${me.birthday_md ? "" : `<form class="box" id="bdf" style="margin-top:18px"><h2>When's your birthday?</h2>${bdaySelects("hb", null)}<div class="row"><button class="pri" type="submit">Save</button></div></form>`}
+    ${xmas ? `<form class="box" id="xmf" style="margin-top:18px"><h2>Christmas is coming 🎄</h2><p style="margin:0">What would you love this year? Friends planning a gift for you will see it.</p>
+      ${[0, 1, 2].map((i) => `<input id="xw${i}" maxlength="80" style="margin-top:10px" value="${esc(xmasItems[i] || "")}" placeholder="${["e.g. a ceramic pour-over set", "e.g. a pottery class", "e.g. anything from Aesop"][i]}" aria-label="Wish ${i + 1}">`).join("")}
+      <div class="row"><button class="pri" type="submit">Save my list</button><button type="button" class="ghost" id="xlater">Later</button></div>
+      ${brandsFresh ? "" : `<p class="small" style="margin:12px 0 0"><a href="#/profile">Import the brands you follow →</a></p>`}</form>` : ""}
+    ${nudge && nudge.kind === "birthday" ? `<div class="box" id="nudge" style="margin-top:18px"><h2>Your birthday is coming 🎂</h2><p style="margin:0">${nudge.last ? `Your brands were last imported on ${esc(fmtDay(nudge.last))}.` : "You haven't imported the brands you follow yet."} Update them so gift ideas for you are spot on.</p><div class="row"><a class="btnlink" href="#/profile">Update my brands</a><button type="button" class="ghost" id="later">Later</button></div></div>` : ""}
     ${hasProfile ? "" : `<div class="box" style="margin-top:18px"><h2>Two minutes, once</h2><p style="margin:0">Your taste profile is your wish list: your friends' gifts for you start from here.</p><div class="row"><a class="btnlink" href="#/profile">Fill it in</a></div></div>`}
     ${coming.length ? `<div class="sec"><h2>Coming up</h2></div><div class="list">${coming.map(comingCard).join("")}</div>` : ""}
     <div class="sec"><h2>Your gifts</h2></div>
@@ -115,8 +125,27 @@ async function homeView() {
   }));
   const later = $("#later");
   if (later) later.onclick = () => { snooze(nudge.key); $("#nudge").remove(); };
-  const bd = $("#addbday");
-  if (bd) bd.onclick = () => (location.hash = "#/profile");
+  const bdf = $("#bdf");
+  if (bdf) bdf.onsubmit = async (e) => {
+    e.preventDefault();
+    const md = readBday("hb"); if (md === false) return;
+    if (!md) return toast("Pick day and month.");
+    const { data, error } = await sb.from("profiles").update({ birthday_md: md, updated_at: new Date().toISOString() }).eq("id", uid).select().single();
+    if (error) return fail(error);
+    me = data; toast("Birthday saved"); route();
+  };
+  const xmf = $("#xmf");
+  if (xmf) {
+    xmf.onsubmit = async (e) => {
+      e.preventDefault();
+      const items = [0, 1, 2].map((i) => $("#xw" + i).value.trim()).filter(Boolean);
+      const prefs = { ...(me.prefs || {}), xmas: { year: xmasDate.getFullYear(), items, at: new Date().toISOString() } };
+      const { data, error } = await sb.from("profiles").update({ prefs, updated_at: new Date().toISOString() }).eq("id", uid).select().single();
+      if (error) return fail(error);
+      me = data; toast(items.length ? "Christmas list saved 🎄" : "List cleared");
+    };
+    $("#xlater").onclick = () => { snooze(xmasKey); xmf.remove(); };
+  }
 }
 
 /* ---------- coming up: friends' birthdays in the next 30 days ---------- */
@@ -414,6 +443,22 @@ function bindPlan(S) {
     reload();
   });
   on("#bought", "onclick", async () => { const { error } = await sb.from("pots").update({ bought_at: new Date().toISOString() }).eq("plan_id", id); if (error) return fail(error); reload(); });
+}
+
+/* ---------- birthday pickers (day + month, no year) ---------- */
+const MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+function bdaySelects(prefix, md) {
+  const [m, d] = (md || "-").split("-");
+  return `<div class="two" style="grid-template-columns:1fr 2fr;margin-top:10px"><select id="${prefix}d" aria-label="Day"><option value="">Day</option>${Array.from({ length: 31 }, (_, i) => { const v = String(i + 1).padStart(2, "0"); return `<option value="${v}" ${d === v ? "selected" : ""}>${i + 1}</option>`; }).join("")}</select>
+    <select id="${prefix}m" aria-label="Month"><option value="">Month</option>${MONTHS.map((mn, i) => { const v = String(i + 1).padStart(2, "0"); return `<option value="${v}" ${m === v ? "selected" : ""}>${mn}</option>`; }).join("")}</select></div>`;
+}
+// "MM-DD", null if both empty, false (with a message) if invalid
+function readBday(prefix) {
+  const m = $(`#${prefix}m`).value, d = $(`#${prefix}d`).value;
+  if (!m && !d) return null;
+  if (!m || !d) { toast("Pick both day and month."); return false; }
+  if (new Date(2024, +m - 1, +d).getMonth() !== +m - 1) { toast("That day doesn't exist in that month."); return false; }
+  return `${m}-${d}`;
 }
 
 /* ---------- import freshness ---------- */

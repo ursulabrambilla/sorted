@@ -41,6 +41,8 @@ function profileText(p: Any): string {
   for (const [k, l] of Object.entries(PREF_LABEL)) if (p.prefs?.[k]) parts.push(`${l}: ${p.prefs[k]}`);
   if (p.shops?.length) parts.push("shops at: " + p.shops.join(", "));
   if (Array.isArray(p.prefs?.followed) && p.prefs.followed.length) parts.push("brands she follows on Instagram/TikTok (strong signal of taste): " + p.prefs.followed.slice(0, 60).join(", "));
+  const xm = p.prefs?.xmas;
+  if (xm && Array.isArray(xm.items) && xm.items.length) parts.push(`her Christmas ${xm.year} wish list (her own words, top priority for Christmas gifts): ${xm.items.slice(0, 3).join("; ")}`);
   return parts.join("; ") || "empty profile";
 }
 function extractJSON(text: string): Any {
