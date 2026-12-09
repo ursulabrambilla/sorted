@@ -562,12 +562,12 @@ function profileView() {
         <label class="filebtn">Choose the Instagram file<input type="file" id="f-instagram" accept=".zip,.json,.html,application/zip,application/json,text/html"></label></details>
       <details class="imp"><summary>Import from TikTok</summary><ol>
         <li>TikTok → your profile → ☰ → <b>Settings and privacy</b> → <b>Account</b> → <b>Download your data</b>.</li>
-        <li>Choose format <b>JSON</b> → <b>Request data</b>.</li>
+        <li>Choose <b>Custom</b> and tick <b>only "Profile and settings"</b> (it holds the list of accounts you follow). Format <b>JSON</b> → <b>Request data</b>.</li>
         <li>When it's ready (a few hours to 4 days), open the <b>Download data</b> tab, download, and pick the zip here.</li></ol>
         <label class="filebtn">Choose the TikTok file<input type="file" id="f-tiktok" accept=".zip,.json,.txt,application/zip,application/json,text/plain"></label></details>
     </div>
     <p class="small" id="impst" role="status"></p>
-    <p class="small mut" style="margin:6px 0 0">Your file is read on this phone and never uploaded. Only the account names go to Claude to spot the brands; we keep just the brands you leave selected.</p>
+    <p class="small mut" style="margin:6px 0 0">Your file is opened on this phone and never uploaded. Sorted reads only the list of accounts you follow and ignores everything else in it. Only those account names go to Claude to spot the brands, and we keep just the brands you leave selected.</p>
     <p class="small mut" style="margin-top:14px">Friends you share a plan with can see your profile: that's the point, it's your wish list. Don't write anything private here.</p>
     <div class="row"><button class="pri" type="submit">Save</button></div></form>
     <p class="small mut">This phone is your login. If you clear your browser data, you'll start over.</p>`;
@@ -605,7 +605,7 @@ function profileView() {
         const handles = await readExport(file, source);
         if (!handles.length) {
           st.className = "small err";
-          st.textContent = source === "instagram" ? "No followed accounts in this file. Pick the zip from the email (with 'Followers and following', JSON)." : "No followed accounts in this file. Pick the zip from TikTok's Download data tab.";
+          st.textContent = source === "instagram" ? "No followed accounts in this file. Pick the zip from the email (with 'Followers and following', JSON)." : "No followed accounts in this file. Request a new download and also tick 'Your activity', then pick that zip.";
           return;
         }
         st.innerHTML = `<span class="spin"></span>Found ${handles.length} accounts. Claude is picking out the brands…`;
