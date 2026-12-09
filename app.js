@@ -102,16 +102,11 @@ async function homeView() {
   // Christmas box: from 25 Nov to 25 Dec, until "Later"
   const xmasDate = nextOccurrence("12-25"), xmasKey = "xmas-" + xmasDate.getFullYear();
   const xmas = daysUntil(xmasDate) <= 30 && !snoozed(xmasKey);
-  const xm = (me.prefs || {}).xmas, xmasItems = xm && xm.year === xmasDate.getFullYear() ? xm.items || [] : [];
-  const lastImp = Math.max(0, ...Object.values((me.prefs || {}).followed_import || {}).filter(Boolean).map((d) => Date.parse(d)));
-  const brandsFresh = lastImp && Date.now() - lastImp < 30 * 864e5;
+
   app.innerHTML = `
     <div class="row" style="margin-top:0"><a class="btnlink" href="#/new">New gift</a>${hasProfile ? `<a href="#/profile" class="mut" style="margin-left:6px">Your taste profile</a>` : ""}</div>
     ${me.birthday_md ? "" : `<form class="box" id="bdf" style="margin-top:18px"><h2>When's your birthday?</h2>${bdaySelects("hb", null)}<div class="row"><button class="pri" type="submit">Save</button></div></form>`}
-    ${xmas ? `<form class="box" id="xmf" style="margin-top:18px"><h2>Christmas is coming 🎄</h2><p style="margin:0">What would you love this year? Friends planning a gift for you will see it.</p>
-      ${[0, 1, 2].map((i) => `<input id="xw${i}" maxlength="80" style="margin-top:10px" value="${esc(xmasItems[i] || "")}" placeholder="${["e.g. a ceramic pour-over set", "e.g. a pottery class", "e.g. anything from Aesop"][i]}" aria-label="Wish ${i + 1}">`).join("")}
-      <div class="row"><button class="pri" type="submit">Save my list</button><button type="button" class="ghost" id="xlater">Later</button></div>
-      ${brandsFresh ? "" : `<p class="small" style="margin:12px 0 0"><a href="#/profile">Import the brands you follow →</a></p>`}</form>` : ""}
+    ${xmas ? `<div class="box" id="xmb" style="margin-top:18px"><h2>Christmas is coming 🎄</h2><p style="margin:0">Getting a gift together? Start now so it arrives before the 24th.</p><div class="row"><a class="btnlink" href="#/new/xmas">Start a Christmas gift</a><button type="button" class="ghost" id="xlater">Later</button></div></div>` : ""}
     ${nudge && nudge.kind === "birthday" ? `<div class="box" id="nudge" style="margin-top:18px"><h2>Your birthday is coming 🎂</h2><p style="margin:0">${nudge.last ? `Your brands were last imported on ${esc(fmtDay(nudge.last))}.` : "You haven't imported the brands you follow yet."} Update them so gift ideas for you are spot on.</p><div class="row"><a class="btnlink" href="#/profile">Update my brands</a><button type="button" class="ghost" id="later">Later</button></div></div>` : ""}
     ${hasProfile ? "" : `<div class="box" style="margin-top:18px"><h2>Two minutes, once</h2><p style="margin:0">Your taste profile is your wish list: your friends' gifts for you start from here.</p><div class="row"><a class="btnlink" href="#/profile">Fill it in</a></div></div>`}
     ${coming.length ? `<div class="sec"><h2>Coming up</h2></div><div class="list">${coming.map(comingCard).join("")}</div>` : ""}
@@ -134,18 +129,8 @@ async function homeView() {
     if (error) return fail(error);
     me = data; toast("Birthday saved"); route();
   };
-  const xmf = $("#xmf");
-  if (xmf) {
-    xmf.onsubmit = async (e) => {
-      e.preventDefault();
-      const items = [0, 1, 2].map((i) => $("#xw" + i).value.trim()).filter(Boolean);
-      const prefs = { ...(me.prefs || {}), xmas: { year: xmasDate.getFullYear(), items, at: new Date().toISOString() } };
-      const { data, error } = await sb.from("profiles").update({ prefs, updated_at: new Date().toISOString() }).eq("id", uid).select().single();
-      if (error) return fail(error);
-      me = data; toast(items.length ? "Christmas list saved 🎄" : "List cleared");
-    };
-    $("#xlater").onclick = () => { snooze(xmasKey); xmf.remove(); };
-  }
+  const xl = $("#xlater");
+  if (xl) xl.onclick = () => { snooze(xmasKey); $("#xmb").remove(); };
 }
 
 /* ---------- coming up: friends' birthdays in the next 30 days ---------- */
@@ -190,6 +175,10 @@ async function newPlanView(prefillId = null) {
     <div class="row"><button class="pri" type="submit">Create and invite friends</button></div><p class="err hide" id="ne"></p></form>`;
   const sync = () => { const k = $("#k").value; $("#gift").classList.toggle("hide", k !== "gift"); $("#poll").classList.toggle("hide", k !== "poll"); };
   sync();
+  if (prefillId === "xmas") {
+    $("#t").value = "Christmas gift";
+    $("#dt").value = isoDay(nextOccurrence("12-24"));
+  }
   const pre = prefillId && (people || []).find((p) => p.id === prefillId);
   if (pre) {
     $("#r").value = pre.id;
