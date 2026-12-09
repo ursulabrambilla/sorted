@@ -370,50 +370,148 @@ function bindPlan(S) {
   on("#bought", "onclick", async () => { const { error } = await sb.from("pots").update({ bought_at: new Date().toISOString() }).eq("plan_id", id); if (error) return fail(error); reload(); });
 }
 
+/* ---------- Instagram / TikTok data download parsing (on device) ---------- */
+async function readExport(file, source) {
+  const files = [];
+  if (/\.zip$/i.test(file.name) || file.type === "application/zip") {
+    const { default: JSZip } = await import("https://cdn.jsdelivr.net/npm/jszip@3.10.1/+esm");
+    const zip = await JSZip.loadAsync(file);
+    const pick = source === "instagram"
+      ? (n) => /(^|\/)following(_\d+)?\.(json|html?)$/i.test(n)
+      : (n) => /(^|\/)(user_data(_tiktok)?\.json|following( list)?\.txt)$/i.test(n) || (/following/i.test(n) && /\.(json|txt)$/i.test(n));
+    for (const f of Object.values(zip.files)) if (!f.dir && pick(f.name)) files.push({ path: f.name, text: await f.async("string") });
+  } else files.push({ path: file.name, text: await file.text() });
+  const out = new Set();
+  for (const f of files) (source === "instagram" ? parseInstagram : parseTikTok)(f.path, f.text).forEach((h) => h && out.add(h.toLowerCase()));
+  return [...out];
+}
+function parseInstagram(path, text) {
+  const res = [];
+  if (/\.html?$/i.test(path) || text.trim().startsWith("<")) {
+    for (const m of text.matchAll(/instagram\.com\/(?:_u\/)?([A-Za-z0-9._]{1,30})/g)) res.push(m[1]);
+    return res;
+  }
+  let j; try { j = JSON.parse(text); } catch { return res; }
+  const arr = Array.isArray(j) ? j : j.relationships_following || [];
+  for (const it of arr) {
+    const sd = (it.string_list_data || [])[0] || {};
+    const fromHref = (sd.href || "").split("instagram.com/").pop().replace(/^_u\//, "").split(/[/?#]/)[0];
+    res.push(sd.value || it.title || fromHref);
+  }
+  return res;
+}
+function parseTikTok(path, text) {
+  const res = [];
+  if (!text.trim().startsWith("{")) {
+    for (const m of text.matchAll(/user\s*name:\s*([A-Za-z0-9._]+)/gi)) res.push(m[1]);
+    return res;
+  }
+  let j; try { j = JSON.parse(text); } catch { return res; }
+  const walk = (node, inFollowing) => {
+    if (!node || typeof node !== "object") return;
+    if (Array.isArray(node)) return node.forEach((n) => walk(n, inFollowing));
+    for (const [k, v] of Object.entries(node)) {
+      const fol = inFollowing || (/following/i.test(k) && !/follower/i.test(k));
+      if (fol && /^user_?name$/i.test(k) && typeof v === "string") res.push(v);
+      else walk(v, fol);
+    }
+  };
+  walk(j, false);
+  return res;
+}
+
 /* ---------- profile ---------- */
 const otherChip = (kind) => `<button type="button" class="chip other" data-o="${kind}">+ Other</button>
-  <div class="otherrow hide" id="ow-${kind}"><input id="oi-${kind}" maxlength="40" placeholder="${kind === "i" ? "e.g. Yoga, Vintage, Opera" : "e.g. aesop.com or a shop name"}" aria-label="Add your own"><button type="button" class="ghost" id="oa-${kind}">Add</button></div>`;
+  <div class="otherrow hide" id="ow-${kind}"><input id="oi-${kind}" maxlength="40" placeholder="${{ i: "e.g. Yoga, Vintage, Opera", s: "e.g. aesop.com or a shop name", b: "e.g. Jacquemus, Aesop" }[kind]}" aria-label="Add your own"><button type="button" class="ghost" id="oa-${kind}">Add</button></div>`;
 function profileView() {
   head(`<a href="#/" style="display:inline-flex;align-items:center;color:#fff;text-decoration:none;border:2px solid rgba(255,255,255,.5);border-radius:12px;padding:0 12px;min-height:38px;margin-bottom:12px">← All plans</a><h1>Your taste profile</h1><p>Fill it in once. Gifts for you, food orders and trips start from here.</p>`);
   const p = me.prefs || {}, ints = new Set(me.interests || []), shops = new Set(me.shops || []);
+  const followed = Array.isArray(p.followed) ? p.followed : [];
   app.innerHTML = `<form class="box" id="pf">
     <label for="pn">Name</label><input id="pn" maxlength="40" value="${esc(me.display_name)}" required>
     <label>What you're into</label><div class="chips" id="ci">${[...INTERESTS, ...[...ints].filter((t) => !INTERESTS.includes(t))].map((t) => `<button type="button" class="chip" data-i="${esc(t)}" aria-pressed="${ints.has(t)}">${esc(t)}</button>`).join("")}${otherChip("i")}</div>
     ${PREFS.map(([k, l, ph]) => `<label for="p-${k}">${esc(l)}</label><textarea id="p-${k}" maxlength="400" style="min-height:64px" placeholder="${esc(ph)}">${esc(p[k] || "")}</textarea>`).join("")}
     <label>Where you shop most</label><div class="chips" id="cs">${[...SHOPS, ...[...shops].filter((d) => !SHOPS.some((x) => x[1] === d)).map((d) => [d, d])].map(([n, d]) => `<button type="button" class="chip" data-s="${esc(d)}" aria-pressed="${shops.has(d)}">${esc(n)}</button>`).join("")}${otherChip("s")}</div>
+    <label>Brands you follow</label>
+    <p class="small mut" style="margin:0">Import them from Instagram or TikTok, so gift ideas start from brands you actually love.</p>
+    <div class="chips" id="cb">${followed.map((b) => `<button type="button" class="chip" data-b="${esc(b)}" aria-pressed="true">${esc(b)}</button>`).join("")}${otherChip("b")}</div>
+    <div class="imports">
+      <details class="imp"><summary>Import from Instagram</summary><ol>
+        <li>Instagram → your profile → ☰ → <b>Accounts Center</b> → <b>Your information and permissions</b> → <b>Download your information</b>.</li>
+        <li><b>Download or transfer information</b> → your account → <b>Some of your information</b> → tick only <b>Followers and following</b>.</li>
+        <li><b>Download to device</b> → Date range <b>All time</b> → Format <b>JSON</b> → <b>Create files</b>.</li>
+        <li>When the email arrives (minutes to a few days), download the zip and pick it here.</li></ol>
+        <label class="filebtn">Choose the Instagram file<input type="file" id="f-instagram" accept=".zip,.json,.html,application/zip,application/json,text/html"></label></details>
+      <details class="imp"><summary>Import from TikTok</summary><ol>
+        <li>TikTok → your profile → ☰ → <b>Settings and privacy</b> → <b>Account</b> → <b>Download your data</b>.</li>
+        <li>Choose format <b>JSON</b> → <b>Request data</b>.</li>
+        <li>When it's ready (a few hours to 4 days), open the <b>Download data</b> tab, download, and pick the zip here.</li></ol>
+        <label class="filebtn">Choose the TikTok file<input type="file" id="f-tiktok" accept=".zip,.json,.txt,application/zip,application/json,text/plain"></label></details>
+    </div>
+    <p class="small" id="impst" role="status"></p>
+    <p class="small mut" style="margin:6px 0 0">Your file is read on this phone and never uploaded. Only the account names go to Claude to spot the brands; we keep just the brands you leave selected.</p>
     <p class="small mut" style="margin-top:14px">Friends you share a plan with can see your profile: that's the point, it's your wish list. Don't write anything private here.</p>
     <div class="row"><button class="pri" type="submit">Save</button></div></form>
     <p class="small mut">This phone is your login. If you clear your browser data, you'll start over.</p>`;
   const toggle = (b) => (b.onclick = () => b.setAttribute("aria-pressed", String(b.getAttribute("aria-pressed") !== "true")));
   $$(".chip:not(.other)").forEach(toggle);
+  const ATTR = { i: "data-i", s: "data-s", b: "data-b" };
+  const addChip = (kind, raw) => {
+    let v = String(raw || "").trim().replace(/\s+/g, " ").slice(0, 40);
+    if (kind === "s") v = v.toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").split("/")[0];
+    if (!v) return false;
+    const attr = ATTR[kind];
+    const existing = $$(`.chip[${attr}]`).find((c) => c.getAttribute(attr).toLowerCase() === v.toLowerCase());
+    if (existing) { existing.setAttribute("aria-pressed", "true"); return false; }
+    const c = document.createElement("button");
+    c.type = "button"; c.className = "chip"; c.setAttribute(attr, v); c.setAttribute("aria-pressed", "true"); c.textContent = v;
+    toggle(c); $(`.chip.other[data-o="${kind}"]`).before(c);
+    return true;
+  };
   // "Other": type your own, it becomes a chip like the others (already selected)
   $$(".chip.other").forEach((o) => {
     const kind = o.dataset.o, wrap = $(`#ow-${kind}`), input = $(`#oi-${kind}`);
     o.onclick = () => { wrap.classList.remove("hide"); input.focus(); };
-    const add = () => {
-      let v = input.value.trim().replace(/\s+/g, " ").slice(0, 40);
-      if (kind === "s") v = v.toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").split("/")[0];
-      if (!v) return;
-      const attr = kind === "i" ? "data-i" : "data-s";
-      const existing = $$(`.chip[${attr}]`).find((c) => c.getAttribute(attr).toLowerCase() === v.toLowerCase());
-      if (existing) existing.setAttribute("aria-pressed", "true");
-      else {
-        const c = document.createElement("button");
-        c.type = "button"; c.className = "chip"; c.setAttribute(attr, v); c.setAttribute("aria-pressed", "true"); c.textContent = v;
-        toggle(c); o.before(c);
-      }
-      input.value = ""; wrap.classList.add("hide");
-    };
+    const add = () => { addChip(kind, input.value); input.value = ""; wrap.classList.add("hide"); };
     $(`#oa-${kind}`).onclick = add;
     input.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); add(); } };
   });
+  // Instagram / TikTok import
+  for (const source of ["instagram", "tiktok"]) {
+    $(`#f-${source}`).onchange = async (e) => {
+      const file = e.target.files[0]; e.target.value = "";
+      if (!file) return;
+      const st = $("#impst");
+      st.className = "small"; st.textContent = "Reading your file…";
+      try {
+        const handles = await readExport(file, source);
+        if (!handles.length) {
+          st.className = "small err";
+          st.textContent = source === "instagram" ? "No followed accounts in this file. Pick the zip from the email (with 'Followers and following', JSON)." : "No followed accounts in this file. Pick the zip from TikTok's Download data tab.";
+          return;
+        }
+        st.innerHTML = `<span class="spin"></span>Found ${handles.length} accounts. Claude is picking out the brands…`;
+        const { data, error } = await sb.functions.invoke("brands", { body: { handles: handles.slice(0, 2000), source } });
+        if (error) throw error;
+        const added = (data.brands || []).filter((b) => addChip("b", b.name)).length;
+        st.className = "small";
+        st.textContent = (data.brands || []).length
+          ? `Found ${(data.brands || []).length} brands among ${data.checked} accounts${added < (data.brands || []).length ? ` (${added} new)` : ""}. Untick any you don't want, then Save.`
+          : "No brands found among the accounts you follow.";
+      } catch (err) {
+        console.error(err);
+        st.className = "small err";
+        st.textContent = "Couldn't read that file. Pick the zip exactly as it came from " + (source === "instagram" ? "Instagram" : "TikTok") + ".";
+      }
+    };
+  }
   $("#pf").onsubmit = async (e) => {
     e.preventDefault();
     const row = {
       id: uid, display_name: $("#pn").value.trim() || me.display_name,
       interests: $$(".chip[data-i][aria-pressed=true]").map((b) => b.dataset.i),
       shops: $$(".chip[data-s][aria-pressed=true]").map((b) => b.dataset.s),
-      prefs: Object.fromEntries(PREFS.map(([k]) => [k, $("#p-" + k).value.trim()])),
+      prefs: { ...Object.fromEntries(PREFS.map(([k]) => [k, $("#p-" + k).value.trim()])), followed: $$(".chip[data-b][aria-pressed=true]").map((b) => b.dataset.b).slice(0, 150) },
       updated_at: new Date().toISOString(),
     };
     const { data, error } = await sb.from("profiles").upsert(row).select().single();

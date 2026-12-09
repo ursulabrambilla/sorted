@@ -40,6 +40,7 @@ function profileText(p: Any): string {
   if (p.interests?.length) parts.push("into: " + p.interests.join(", "));
   for (const [k, l] of Object.entries(PREF_LABEL)) if (p.prefs?.[k]) parts.push(`${l}: ${p.prefs[k]}`);
   if (p.shops?.length) parts.push("shops at: " + p.shops.join(", "));
+  if (Array.isArray(p.prefs?.followed) && p.prefs.followed.length) parts.push("brands she follows on Instagram/TikTok (strong signal of taste): " + p.prefs.followed.slice(0, 60).join(", "));
   return parts.join("; ") || "empty profile";
 }
 function extractJSON(text: string): Any {
@@ -197,7 +198,7 @@ Shops the givers use most: ${giftShops.join(", ") || "no preference"}.
 The total budget is the lowest individual max × number of givers (everyone chips in equally).
 
 Use web_search to find REAL products that are on sale right now:
-- Start from her wishlist and interests, never what she already has; match her style and sizes.
+- Start from her wishlist, the brands she follows and her interests; never what she already has; match her style and sizes.
 - Prefer the givers' shops, then shops that deliver to Switzerland/Italy.
 - Every product must arrive with at least 2 days of margin before the date. ${days != null && days < 5 ? "Fewer than 5 days left: only fast delivery (1-2 days), click & collect in Lugano/Milan area, or instant gifts (experience, voucher, booking)." : ""}
 - "url" MUST be a product page you actually saw in the search results. Never build or guess a URL.
