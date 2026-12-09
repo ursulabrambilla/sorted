@@ -22,7 +22,7 @@ const KIND = {
   other: { t: "Something else", b: "Max budget (€)", d: "Timing", dp: "", v: "What you prefer", vp: "", n: "What you don't want", np: "", h: "I can take care of it", hw: "Handles it" },
 };
 const INTERESTS = ["Travel","Hiking","Cooking","Books","Ceramics","Beauty","Fashion","Jewellery","Tech","Music","Art","Design","Wellness","Plants","Sport","Wine","Coffee","Photography","Cinema","Gaming","Pets"];
-const PREFS = [["wish","Wishlist","e.g. a pour-over coffee set, a pottery class"],["has","Already have, please don't buy","e.g. candles, mugs"],["style","Style and colours","e.g. minimal, earthy tones, gold not silver"],["brands","Brands you love","e.g. Aesop, COS"],["sizes","Sizes","e.g. S, shoes 38, ring 52"],["food","Food you love","e.g. diavola, sushi"],["noeat","Can't or won't eat","e.g. lactose-free"],["travel","How you like to travel","e.g. hiking, small towns, no early flights"]];
+const PREFS = [["wish","Wishlist","e.g. a pour-over coffee set, a pottery class"],["has","Already have, please don't buy","e.g. candles, mugs"],["style","Style and colours","e.g. minimal, earthy tones, gold not silver"],["brands","Brands you love","e.g. Aesop, COS"],["sizes","Sizes","e.g. S, shoes 38, ring 52"],["food","Food you love","e.g. diavola, sushi"],["noeat","Can't or won't eat","e.g. lactose-free"]];
 const SHOPS = [["Galaxus","galaxus.ch"],["Digitec","digitec.ch"],["Amazon","amazon.it"],["Manor","manor.ch"],["Zalando","zalando.ch"],["Etsy","etsy.com"],["Sephora","sephora.it"],["Douglas","douglas.ch"],["IKEA","ikea.com"],["Decathlon","decathlon.ch"],["Interdiscount","interdiscount.ch"],["Ex Libris","exlibris.ch"],["Feltrinelli","lafeltrinelli.it"],["Zara","zara.com"],["COS","cos.com"],["Apple","apple.com"]];
 
 function toast(msg) { const t = $("#toast"); t.textContent = msg; t.classList.remove("hide"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.add("hide"), 2600); }
@@ -200,7 +200,7 @@ function renderPlan(S) {
   } else {
     const a = mine || {};
     const f = me.prefs || {};
-    const pre = !a.updated_at ? (plan.kind === "order" ? { wants: f.food || "", avoid: f.noeat || "" } : plan.kind === "trip" ? { wants: f.travel || "" } : {}) : {};
+    const pre = !a.updated_at ? (plan.kind === "order" ? { wants: f.food || "", avoid: f.noeat || "" } : {}) : {};
     h += `<form class="box" id="af" style="margin-top:22px"><h2>${a.updated_at ? "Your answer" : "Your answer"}</h2>
       <p class="lock">🔒 <span>Private. Not even the organiser sees your budget, only Claude does.</span></p>
       <div class="two"><div><label for="ab">${esc(K.b)}</label><input id="ab" type="number" inputmode="decimal" min="0" step="1" value="${esc(a.budget ?? "")}" placeholder="e.g. 40"></div>
@@ -371,18 +371,42 @@ function bindPlan(S) {
 }
 
 /* ---------- profile ---------- */
+const otherChip = (kind) => `<button type="button" class="chip other" data-o="${kind}">+ Other</button>
+  <div class="otherrow hide" id="ow-${kind}"><input id="oi-${kind}" maxlength="40" placeholder="${kind === "i" ? "e.g. Yoga, Vintage, Opera" : "e.g. aesop.com or a shop name"}" aria-label="Add your own"><button type="button" class="ghost" id="oa-${kind}">Add</button></div>`;
 function profileView() {
   head(`<a href="#/" style="display:inline-flex;align-items:center;color:#fff;text-decoration:none;border:2px solid rgba(255,255,255,.5);border-radius:12px;padding:0 12px;min-height:38px;margin-bottom:12px">← All plans</a><h1>Your taste profile</h1><p>Fill it in once. Gifts for you, food orders and trips start from here.</p>`);
   const p = me.prefs || {}, ints = new Set(me.interests || []), shops = new Set(me.shops || []);
   app.innerHTML = `<form class="box" id="pf">
     <label for="pn">Name</label><input id="pn" maxlength="40" value="${esc(me.display_name)}" required>
-    <label>What you're into</label><div class="chips">${INTERESTS.map((t) => `<button type="button" class="chip" data-i="${t}" aria-pressed="${ints.has(t)}">${t}</button>`).join("")}</div>
+    <label>What you're into</label><div class="chips" id="ci">${[...INTERESTS, ...[...ints].filter((t) => !INTERESTS.includes(t))].map((t) => `<button type="button" class="chip" data-i="${esc(t)}" aria-pressed="${ints.has(t)}">${esc(t)}</button>`).join("")}${otherChip("i")}</div>
     ${PREFS.map(([k, l, ph]) => `<label for="p-${k}">${esc(l)}</label><textarea id="p-${k}" maxlength="400" style="min-height:64px" placeholder="${esc(ph)}">${esc(p[k] || "")}</textarea>`).join("")}
-    <label>Where you shop most</label><div class="chips">${SHOPS.map(([n, d]) => `<button type="button" class="chip" data-s="${d}" aria-pressed="${shops.has(d)}">${n}</button>`).join("")}</div>
+    <label>Where you shop most</label><div class="chips" id="cs">${[...SHOPS, ...[...shops].filter((d) => !SHOPS.some((x) => x[1] === d)).map((d) => [d, d])].map(([n, d]) => `<button type="button" class="chip" data-s="${esc(d)}" aria-pressed="${shops.has(d)}">${esc(n)}</button>`).join("")}${otherChip("s")}</div>
     <p class="small mut" style="margin-top:14px">Friends you share a plan with can see your profile: that's the point, it's your wish list. Don't write anything private here.</p>
     <div class="row"><button class="pri" type="submit">Save</button></div></form>
     <p class="small mut">This phone is your login. If you clear your browser data, you'll start over.</p>`;
-  $$(".chip").forEach((b) => (b.onclick = () => b.setAttribute("aria-pressed", String(b.getAttribute("aria-pressed") !== "true"))));
+  const toggle = (b) => (b.onclick = () => b.setAttribute("aria-pressed", String(b.getAttribute("aria-pressed") !== "true")));
+  $$(".chip:not(.other)").forEach(toggle);
+  // "Other": type your own, it becomes a chip like the others (already selected)
+  $$(".chip.other").forEach((o) => {
+    const kind = o.dataset.o, wrap = $(`#ow-${kind}`), input = $(`#oi-${kind}`);
+    o.onclick = () => { wrap.classList.remove("hide"); input.focus(); };
+    const add = () => {
+      let v = input.value.trim().replace(/\s+/g, " ").slice(0, 40);
+      if (kind === "s") v = v.toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").split("/")[0];
+      if (!v) return;
+      const attr = kind === "i" ? "data-i" : "data-s";
+      const existing = $$(`.chip[${attr}]`).find((c) => c.getAttribute(attr).toLowerCase() === v.toLowerCase());
+      if (existing) existing.setAttribute("aria-pressed", "true");
+      else {
+        const c = document.createElement("button");
+        c.type = "button"; c.className = "chip"; c.setAttribute(attr, v); c.setAttribute("aria-pressed", "true"); c.textContent = v;
+        toggle(c); o.before(c);
+      }
+      input.value = ""; wrap.classList.add("hide");
+    };
+    $(`#oa-${kind}`).onclick = add;
+    input.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); add(); } };
+  });
   $("#pf").onsubmit = async (e) => {
     e.preventDefault();
     const row = {
