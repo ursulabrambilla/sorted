@@ -100,7 +100,7 @@ async function homeView() {
   const coming = await upcomingBirthdays();
   const nb = brandNudge(me), nudge = nb && !snoozed(nb.key) ? nb : null;
   app.innerHTML = `
-    <div class="row" style="margin-top:0"><a class="btnlink" href="#/new">New gift</a><a href="#/profile" class="mut" style="margin-left:6px">${hasProfile ? "Your taste profile" : "Fill in your taste profile"}</a></div>
+    <div class="row" style="margin-top:0"><a class="btnlink" href="#/new">New gift</a>${hasProfile ? `<a href="#/profile" class="mut" style="margin-left:6px">Your taste profile</a>` : ""}</div>
     ${nudge ? `<div class="box" id="nudge" style="margin-top:18px"><h2>${nudge.kind === "birthday" ? "Your birthday is coming 🎂" : "Christmas is coming 🎄"}</h2><p style="margin:0">${nudge.last ? `Your brands were last imported on ${esc(fmtDay(nudge.last))}.` : "You haven't imported the brands you follow yet."} Update them so gift ideas for you are spot on.</p><div class="row"><a class="btnlink" href="#/profile">Update my brands</a><button type="button" class="ghost" id="later">Later</button></div></div>` : ""}
     ${me.birthday_md ? "" : `<div class="box" style="margin-top:18px"><h2>When's your birthday?</h2><p style="margin:0">Day and month only. Your friends can plan your gift on time, and we'll remind you to refresh your brands a month before.</p><div class="row"><button type="button" class="pri" id="addbday">Add my birthday</button></div></div>`}
     ${hasProfile ? "" : `<div class="box" style="margin-top:18px"><h2>Two minutes, once</h2><p style="margin:0">Your taste profile is your wish list: your friends' gifts for you start from here.</p><div class="row"><a class="btnlink" href="#/profile">Fill it in</a></div></div>`}
