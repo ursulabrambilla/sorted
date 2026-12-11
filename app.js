@@ -46,13 +46,14 @@ async function switchTo(id) {
   clearInterval(timer);
   if (id === "__new") {
     const join = lastShare;
+    const { data: circle } = await sb.rpc("my_circle"); // the new person joins the circle of whoever is acting now
     // a fresh anonymous account; the previous one stays valid so you can switch back
     const { data, error } = await sb.auth.signInAnonymously();
     if (error) return fail(error);
     uid = data.user.id; me = null;
     history.replaceState(null, "", "/");
     renderSwitcher();
-    return welcome(join);
+    return welcome(join, circle);
   }
   const u = tuLoad()[id]; if (!u) return;
   const { data, error } = await sb.auth.setSession({ access_token: u.at, refresh_token: u.rt });
@@ -88,14 +89,15 @@ const money = (n, cur = "€") => `${cur === "EUR" ? "€" : cur === "€" ? "�
 
 /* ---------- boot ---------- */
 async function boot() {
-  const join = new URLSearchParams(location.search).get("join");
+  const q = new URLSearchParams(location.search), join = q.get("join"), circle = q.get("circle");
   const { data: { session } } = await sb.auth.getSession();
   if (session) {
     uid = session.user.id;
     me = (await sb.from("profiles").select("*").eq("id", uid).maybeSingle()).data;
   }
-  if (!uid || !me) { renderSwitcher(); return welcome(join); }
+  if (!uid || !me) { renderSwitcher(); return welcome(join, circle); }
   await tuRemember();
+  if (circle) await doCircle(circle);
   if (join) return doJoin(join);
   start();
 }
@@ -114,8 +116,8 @@ async function route() {
 }
 
 /* ---------- welcome ---------- */
-function welcome(join) {
-  head(`<h1>Sorted</h1><p>${join ? "Your friends invited you to choose a gift together. It takes two minutes." : "Group gifts, sorted in five minutes: from \u201cwhat do we get her?\u201d to the gift in her hands. No group chat chaos."}</p>`);
+function welcome(join, circle = null) {
+  head(`<h1>Sorted</h1><p>${join ? "Your friends invited you to choose a gift together. It takes two minutes." : circle ? "Your friends invited you to their circle: you'll see each other's birthdays and gift together." : "Group gifts, sorted in five minutes: from \u201cwhat do we get her?\u201d to the gift in her hands. No group chat chaos."}</p>`);
   app.innerHTML = `<form class="box" id="wf"><h2>What's your name?</h2><p class="mut" style="margin:0">Your friends will see it. No account, no password.</p>
     <label for="wn">First name</label><input id="wn" maxlength="40" autocomplete="given-name" required autofocus>
     <div class="row"><button class="pri" type="submit">Continue</button></div><p class="err hide" id="we"></p>
@@ -134,10 +136,17 @@ function welcome(join) {
       if (error) throw error;
       me = p;
       await tuRemember();
+      if (circle) await doCircle(circle);
       if (join) return doJoin(join);
       start();
     } catch (err) { btn.disabled = false; const el = $("#we"); el.textContent = err.message || "Couldn't continue."; el.classList.remove("hide"); }
   };
+}
+async function doCircle(code) {
+  const { data: owner, error } = await sb.rpc("join_circle", { p_code: code });
+  history.replaceState(null, "", "/" + location.hash);
+  if (error || !owner) return toast("That circle link doesn't work.");
+  if (owner !== me?.display_name) toast(`You're in ${owner.split(" ")[0]}'s circle`);
 }
 async function doJoin(code) {
   const { data: pid, error } = await sb.rpc("join_plan", { p_code: code });
@@ -153,7 +162,11 @@ async function homeView() {
   const { data: plans, error } = await sb.from("plans").select("id,kind,title,event_date,recipient_name,organizer_id,generation,created_at").order("created_at", { ascending: false });
   if (error) throw error;
   const hasProfile = (me.interests || []).length || Object.values(me.prefs || {}).some(Boolean);
-  const coming = await upcomingBirthdays();
+  const [coming, { data: circle }, { data: people }] = await Promise.all([upcomingBirthdays(), sb.rpc("my_circle"), sb.rpc("circle_people")]);
+  const clink = `${location.origin}/?circle=${circle}`;
+  const cmsg = `Join my circle on Sorted: we'll see each other's birthdays and choose gifts together in five minutes. ${clink}`;
+  const circleBox = `<div class="box" id="cbox" style="margin-top:18px"><h2>Your circle</h2><p style="margin:0">${(people || []).length ? esc((people || []).map((p) => p.display_name.split(" ")[0]).join(", ")) + "." : "Nobody yet."} Send this link to your friends' group once: everyone sees each other's birthdays, never budgets.</p>
+    <div class="invite"><input id="clnk" value="${esc(clink)}" readonly aria-label="Circle link"><button type="button" class="ghost" id="ccp">Copy</button><a class="btnlink" href="https://wa.me/?text=${encodeURIComponent(cmsg)}" target="_blank" rel="noopener">WhatsApp</a></div></div>`;
   const nb = brandNudge(me), nudge = nb && !snoozed(nb.key) ? nb : null;
   // Christmas box: from 25 Nov to 25 Dec, until "Later"
   const xmasDate = nextOccurrence("12-25"), xmasKey = "xmas-" + xmasDate.getFullYear();
@@ -166,8 +179,12 @@ async function homeView() {
     ${nudge && nudge.kind === "birthday" ? `<div class="box" id="nudge" style="margin-top:18px"><h2>Your birthday is coming 🎂</h2><p style="margin:0">${nudge.last ? `Your brands were last imported on ${esc(fmtDay(nudge.last))}.` : "You haven't imported the brands you follow yet."} Update them so gift ideas for you are spot on.</p><div class="row"><a class="btnlink" href="#/profile">Update my brands</a><button type="button" class="ghost" id="later">Later</button></div></div>` : ""}
     ${hasProfile ? "" : `<div class="box" style="margin-top:18px"><h2>Two minutes, once</h2><p style="margin:0">Your taste profile is your wish list: your friends' gifts for you start from here.</p><div class="row"><a class="btnlink" href="#/profile">Fill it in</a></div></div>`}
     ${coming.length ? `<div class="sec"><h2>Coming up</h2></div><div class="list">${coming.map(comingCard).join("")}</div>` : ""}
+    ${(people || []).length ? "" : circleBox}
     <div class="sec"><h2>Your gifts</h2></div>
-    <div class="list">${(plans || []).map((p) => `<a class="plan" href="#/plan/${p.id}" style="text-decoration:none"><span class="kind">${esc(KIND[p.kind]?.t || p.kind)}</span><h3>${esc(p.title)}</h3><span class="mut small">${p.recipient_name ? "For " + esc(p.recipient_name) + " · " : ""}${p.event_date ? esc(longDate(p.event_date)) + " · " : ""}${p.organizer_id === uid ? "You organise" : "Invited"}</span></a>`).join("") || `<p class="mut">No gifts yet. Start one, or open an invite link from your friends.</p>`}</div>`;
+    <div class="list">${(plans || []).map((p) => `<a class="plan" href="#/plan/${p.id}" style="text-decoration:none"><span class="kind">${esc(KIND[p.kind]?.t || p.kind)}</span><h3>${esc(p.title)}</h3><span class="mut small">${p.recipient_name ? "For " + esc(p.recipient_name) + " · " : ""}${p.event_date ? esc(longDate(p.event_date)) + " · " : ""}${p.organizer_id === uid ? "You organise" : "Invited"}</span></a>`).join("") || `<p class="mut">No gifts yet. Start one, or open an invite link from your friends.</p>`}</div>
+    ${(people || []).length ? circleBox : ""}`;
+  const ccp = $("#ccp");
+  if (ccp) ccp.onclick = async () => { try { await navigator.clipboard.writeText(clink); ccp.textContent = "Copied"; } catch { $("#clnk").select(); toast("Select and copy the link"); } };
   $$("[data-join]").forEach((b) => (b.onclick = async () => {
     b.disabled = true;
     const { data: pid, error } = await sb.rpc("join_plan", { p_code: b.dataset.join });
