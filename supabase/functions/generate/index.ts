@@ -95,6 +95,8 @@ function findProduct(node: Any, out: Any) {
     out.price = offers?.price ?? offers?.lowPrice ?? null;
     out.currency = offers?.priceCurrency ?? null;
     out.availability = offers?.availability ?? null;
+    const img = Array.isArray(node.image) ? node.image[0] : node.image;
+    out.image = typeof img === "string" ? img : img?.url ?? img?.contentUrl ?? null;
     return;
   }
   for (const v of Object.values(node)) findProduct(v, out);
@@ -119,11 +121,20 @@ async function verifyLink(u: string): Promise<Any> {
       try { findProduct(JSON.parse(m[1].trim()), out); } catch { /* ignore bad blocks */ }
       if (out.found) break;
     }
+    // Photo: product image from the shop's data, else the page's share image.
+    let image = out.image ?? null;
+    if (!image) {
+      const m = html.match(/<meta[^>]+property=["']og:image(?::secure_url)?["'][^>]*content=["']([^"']+)["']/i)
+        || html.match(/<meta[^>]+content=["']([^"']+)["'][^>]*property=["']og:image["']/i);
+      image = m ? m[1].replace(/&amp;/g, "&") : null;
+    }
+    try { image = image ? new URL(image, r.url).href : null; } catch { image = null; }
+    if (image && !image.startsWith("https://")) image = null;
     if (out.found && out.availability && /OutOfStock|SoldOut|Discontinued/i.test(String(out.availability))) {
       return { status: "dead", reason: "out of stock" };
     }
     return {
-      status: "ok", final_url: r.url,
+      status: "ok", final_url: r.url, image,
       price: out.price != null ? Number(out.price) : null, currency: out.currency ?? null,
       availability: out.availability ? String(out.availability).split("/").pop() : null,
     };
@@ -156,7 +167,7 @@ Deno.serve(async (req) => {
   if (plan.kind === "poll") return json({ error: "polls_have_no_proposals" }, 400);
 
   const { data: answers } = await db.from("answers").select("*").eq("plan_id", planId);
-  const minAnswers = plan.kind === "gift" ? 1 : 2;
+  const minAnswers = plan.kind === "gift" ? 0 : 2;
   if ((answers?.length ?? 0) < minAnswers) return json({ error: "not_enough_answers", needed: minAnswers }, 400);
 
   const ids = [...new Set([...answers!.map((a: Any) => a.user_id), ...(plan.recipient_id ? [plan.recipient_id] : [])])];
@@ -177,7 +188,7 @@ Deno.serve(async (req) => {
   let prompt = `You help a group of friends decide together. They live around Lugano (Switzerland) / northern Italy unless the details say otherwise.
 Type: ${LABEL[plan.kind]}. Plan: "${plan.title}". Details: ${plan.details || "-"}. Today is ${today}.
 Private answers (budgets in euros):
-${rows}
+${rows || "- Nobody has answered yet: work from her taste profile and the plan details."}
 
 Rules:
 - NEVER reveal an individual's budget and never say who has the lowest one.
@@ -197,7 +208,7 @@ The gift is for: ${recipient ? firstName(recipient, plan.recipient_name ?? "her"
 Her taste profile: ${recipient ? profileText(recipient) : "none, rely on the givers' ideas"}.
 It must be in her hands by ${plan.event_date ?? "the occasion"}${days != null ? ` (${days} days from today)` : ""}.
 Shops the givers use most: ${giftShops.join(", ") || "no preference"}.
-The total budget is the lowest individual max × number of givers (everyone chips in equally).
+${answers!.length ? "The total budget is the lowest individual max × number of givers (everyone chips in equally)." : "Nobody has said their budget yet: give a spread of prices (roughly €30 to €150 in total) so the group can pick, best fit first."}
 
 Use web_search to find REAL products that are on sale right now:
 - Start from her wishlist, the brands she follows and her interests; never what she already has; match her style and sizes.
@@ -206,7 +217,7 @@ Use web_search to find REAL products that are on sale right now:
 - "url" MUST be a product page you actually saw in the search results. Never build or guess a URL.
 Give 5 candidates, best first (the server checks each link and keeps the best 3).
 Reply ONLY with JSON:
-{"summary":"1-2 sentences on why these fit her","limit":"e.g. €40 each, €160 total","who":"name","options":[{"title":"","description":"2 sentences","price":120,"cost":"€120 total, €30 each","why":"1 sentence","tradeoff":"","url":"https://…","shop":"Galaxus","order_by":"${today}","delivery":"e.g. 1-2 working days to Switzerland"}],"open":["anything to double-check, max 3"]}`;
+{"summary":"1-2 sentences on why these fit her","limit":"e.g. €40 each, €160 total, or 'No budgets yet' if none were given","who":"name","options":[{"title":"","description":"2 sentences","price":120,"cost":"€120 total, €30 each","why":"1 sentence","tradeoff":"","url":"https://…","shop":"Galaxus","order_by":"${today}","delivery":"e.g. 1-2 working days to Switzerland"}],"open":["anything to double-check, max 3"]}`;
   } else {
     prompt += `
 The shared limit is the lowest budget given; every option must fit under it. Find timing that works for everyone; if none exists, say so and give the best compromise. In the trade-off you can name who gives up a wish, never money.
@@ -241,6 +252,7 @@ Exactly 3 options.`;
     }));
     const checks = await Promise.all(options.map((o: Any) => (o.url ? verifyLink(o.url) : Promise.resolve({ status: "none" }))));
     const givers = Math.max(1, answers!.length);
+    const each = (n: number, cur: string) => (answers!.length ? `, ${cur} ${(n / givers).toFixed(2)} each` : "");
     options = options.map((o: Any, i: number) => {
       const c: Any = checks[i];
       const out: Any = { ...o, check: c, url: c.final_url || o.url, price_source: "estimate", currency: "EUR" };
@@ -251,7 +263,7 @@ Exactly 3 options.`;
         out.currency = cur;
         out.price_source = "shop page";
         out.cost = isGift
-          ? `${cur} ${out.price.toFixed(2)} total, ${cur} ${(out.price / givers).toFixed(2)} each (price checked on the shop page)`
+          ? `${cur} ${out.price.toFixed(2)} total${each(out.price, cur)} (price checked on the shop page)`
           : `${cur} ${out.price.toFixed(2)} (price checked on the page)`;
       }
       return out;
@@ -260,7 +272,7 @@ Exactly 3 options.`;
       const rank: Record<string, number> = { ok: 0, unverified: 1 };
       options = options
         .filter((o: Any) => o.check.status === "ok" || o.check.status === "unverified")
-        .sort((a: Any, b: Any) => rank[a.check.status] - rank[b.check.status])
+        .sort((a: Any, b: Any) => rank[a.check.status] - rank[b.check.status] || (b.check.image ? 1 : 0) - (a.check.image ? 1 : 0))
         .slice(0, 3);
       if (!options.length) return json({ error: "no_live_products", message: "None of the products found are still available. Try again." }, 502);
     } else {

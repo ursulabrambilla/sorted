@@ -12,7 +12,7 @@ const app = $("#app"), top = $("#top");
 let uid = null, me = null, timer = null, busy = false;
 
 const TEST = C.env !== "production";
-let started = false, lastShare = null;
+let started = false, lastShare = null, autoGen = null;
 if (TEST) { const b = $("#envbar"); b.textContent = "SANDBOX · test data only"; b.classList.remove("hide"); }
 
 /* ---------- sandbox only: play several people in one browser ---------- */
@@ -277,6 +277,7 @@ async function newPlanView(prefillId = null) {
     }
     const { data, error } = await sb.from("plans").insert(row).select("id").single();
     if (error) { err.textContent = error.message; return err.classList.remove("hide"); }
+    if (k === "gift") autoGen = data.id; // gift ideas start straight away, from her taste profile
     location.hash = "#/plan/" + data.id;
   };
 }
@@ -353,9 +354,9 @@ function renderPlan(S) {
   }
 
   if (isOrg) {
-    const minA = plan.kind === "gift" ? 1 : 2;
+    const minA = plan.kind === "gift" ? 0 : 2;
     h += `<div class="org"><h2 style="font-size:19px">Organiser</h2>
-      ${isPoll ? "" : `<p class="mut" style="margin:6px 0 0">${answered < minA ? `Waiting for answers (${answered}/${minA} needed).` : `${answered} of ${n} answered.${prop ? " Regenerating resets the votes." : " Start when everyone you need has answered."}`}</p>`}
+      ${isPoll ? "" : `<p class="mut" style="margin:6px 0 0">${answered < minA ? `Waiting for answers (${answered}/${minA} needed).` : `${answered} of ${n} answered.${prop ? (plan.kind === "gift" ? " Search again once friends have answered: Claude uses their budgets. It resets the votes." : " Regenerating resets the votes.") : " Start when everyone you need has answered."}`}</p>`}
       <div class="row">${isPoll ? "" : `<button class="pri" type="button" id="gen" ${answered < minA ? "disabled" : ""}>${prop ? "Search again" : plan.kind === "order" ? "Build the order" : "Find the options"}</button>`}
       ${!isPoll && prop && plan.kind !== "order" && !potOpen && curVotes.length ? `<button type="button" class="ghost" id="close">Close the vote now</button>` : ""}
       <button type="button" class="ghost" id="del">Delete plan</button></div></div>`;
@@ -365,12 +366,20 @@ function renderPlan(S) {
   app.innerHTML = h;
   bindPlan(S);
   if (TEST && lastShare !== plan.share_code) { lastShare = plan.share_code; renderSwitcher(); }
+  if (autoGen === plan.id && isOrg && !prop && $("#gen")) {
+    autoGen = null;
+    toast(`Claude is finding gifts for ${plan.recipient_name || "her"}: about a minute`);
+    $("#gen").scrollIntoView({ behavior: "smooth", block: "center" });
+    $("#gen").click();
+  }
 
   function optionCard(o, i) {
     const vs = byOpt[i] || [], tot = curVotes.length, won = potOpen ? pot.winner_index === i : tot && vs.length === maxV;
     const c = o.check || {};
     const badge = o.url ? (c.status === "ok" ? `<span class="badge ok">Checked live</span>` : `<span class="badge warn">Check on site</span>`) : "";
-    return `<article class="opt ${won ? "win" : ""}"><h3>${potOpen && pot.winner_index === i ? "Winner: " : ""}${esc(o.title)}${badge}</h3>
+    const img = safeUrl(c.image), link = safeUrl(o.url);
+    const pic = img ? `${link ? `<a href="${esc(link)}" target="_blank" rel="noopener">` : ""}<img class="pimg" src="${esc(img)}" alt="${esc(o.title)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">${link ? "</a>" : ""}` : "";
+    return `<article class="opt ${won ? "win" : ""}">${pic}<h3>${potOpen && pot.winner_index === i ? "Winner: " : ""}${esc(o.title)}${badge}</h3>
       ${o.cost ? `<p class="cost">${esc(o.cost)}</p>` : ""}
       ${o.description ? `<p>${esc(o.description)}</p>` : ""}
       ${o.why ? `<p><b>Why it works:</b> ${esc(o.why)}</p>` : ""}
